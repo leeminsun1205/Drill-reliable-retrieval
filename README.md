@@ -47,7 +47,7 @@ From the repository root:
 
 ```bash
 python -m pip install -e .
-drill-validate --corpus data/legal-corpus.parquet --queries data/train.parquet
+drill-validate --corpus data/dataset/parquet/legal-corpus.parquet --queries data/dataset/parquet/train.parquet
 drill-run --config configs/bm25.yaml
 ```
 

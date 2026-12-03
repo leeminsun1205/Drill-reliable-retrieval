@@ -36,6 +36,14 @@ Kaggle notebooks should be thin launchers: install dependencies, resolve input
 and output paths, call scripts, and display or export results. Core research
 logic belongs in `src/drill_ir/`.
 
+Local experiment configs resolve the enriched corpus and labeled queries
+in `data/dataset/parquet/`. Reproduce historical benchmark runs by passing
+the original corpus explicitly with `--corpus-path`. To run the enriched
+version on Kaggle, attach its Parquet export and pass the attached path.
+The resolver also checks legacy local paths and Kaggle input locations.
+Source and article-metadata commands use the editable JSON corpus and the
+UTF-8 texts in `data/laws/`. See [the local data layout](dataset.md#local-dataset-layout).
+
 Notebook entry points are organized by lifecycle under `notebooks/`:
 `preparation/` builds reusable artifacts, `experiments/` contains controlled
 report experiments, `submission/` contains frozen test inference,
@@ -331,6 +339,23 @@ constructed successfully without GPU resources. No live Kaggle/CUDA run was
 available; full-corpus CPU RAM use and live OOM recovery remain unverified.
 The existing Starlette/httpx test deprecation warning remains.
 
+### HTML response mistaken for JSON (2026-11-11)
+
+The owner reported Unexpected token '<' / <!DOCTYPE on a greeting. This means
+an HTML document reached a JSON parser; it does not establish a model/GPU error
+or prove a particular Ngrok cause without HTTP status/response details.
+The frontend now validates chat Content-Type, retains structured JSON HTTP
+errors, and maps HTML/invalid stream responses to actionable API/tunnel errors.
+Health/chat requests carry the client-side ngrok-skip-browser-warning header
+from the official Ngrok free-plan documentation. An offline backend, wrong
+port, stale domain or quota issue must still be resolved separately.
+Fourteen frontend tests passed, including HTML HTTP 200/404/502/503, corrupt
+JSON error bodies and malformed NDJSON; the TypeScript/Vite build passed.
+Real-local-HTTP browser checks also passed for HTML 200/502 and invalid
+NDJSON, including unlocking controls and preserving the original error rather
+than incorrectly reporting manual stop during transport cleanup. Desktop/mobile
+regressions passed. No live Ngrok/provider validation was performed for this change.
+
 ### Legacy Streamlit legal QA demo
 
 The original launcher requires the optional `streamlit` extra in addition to
@@ -589,8 +614,8 @@ the exact-token audit before selecting a chunk budget:
   --model-name intfloat/multilingual-e5-base \
   --document-prefix "passage: " \
   --query-prefix "query: " \
-  --corpus data/legal-corpus.parquet \
-  --queries data/train.parquet \
+  --corpus data/dataset/parquet/legal-corpus.parquet \
+  --queries data/dataset/parquet/train.parquet \
   --thresholds 512,1024 \
   --output /kaggle/working/results/e5_token_lengths.json
 ```
@@ -629,7 +654,7 @@ Audit Khoản boundaries before running the structure treatment:
 
 ```python
 !python scripts/audit_clause_parser.py \
-  --corpus data/legal-corpus.parquet \
+  --corpus data/dataset/parquet/legal-corpus.parquet \
   --seed 42 \
   --samples-per-status 30 \
   --output-dir /kaggle/working/results/khoan_parser_audit_seed42
@@ -653,7 +678,7 @@ treatment without changing the model or retrieval settings:
 
 ```python
 !python scripts/audit_point_parser.py \
-  --corpus data/legal-corpus.parquet \
+  --corpus data/dataset/parquet/legal-corpus.parquet \
   --seed 45 \
   --sample-law-count 50 \
   --exclude-summary /kaggle/working/results/khoan_parser_audit_50laws_seed44/summary.json \
@@ -1818,7 +1843,7 @@ locally with:
 
 ```bash
 !python scripts/build_reference_graph.py \
-  --corpus data/legal-corpus.parquet \
+  --corpus data/dataset/parquet/legal-corpus.parquet \
   --overrides configs/reference_mapping_overrides.yaml \
   --output-dir results/reference_graph_v2
 ```
@@ -1843,7 +1868,7 @@ first-stage artifact with:
 
 ```bash
 !python scripts/evaluate_reference_expansion.py \
-  --train data/train.parquet \
+  --train data/dataset/parquet/train.parquet \
   --dev-qids /path/to/dev/split_dev_qids.json \
   --first-stage /path/to/dev/first_stage_predictions.jsonl \
   --reference-edges results/reference_graph_v2/reference_edges.jsonl \

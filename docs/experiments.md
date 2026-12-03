@@ -67,7 +67,7 @@ training log, or a new training run if that log cannot be recovered.
 Local reproduction:
 
 ```bash
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python scripts/audit_report_errors.py --archive results/pool50_fixed448_refoff_epoch1_ckpt1234_r3_retuned_multiclass_ridge_submission_complete_results.tar.gz --queries data/train.parquet --output-dir results/report_error_audit_1234
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python scripts/audit_report_errors.py --archive results/pool50_fixed448_refoff_epoch1_ckpt1234_r3_retuned_multiclass_ridge_submission_complete_results.tar.gz --queries data/dataset/parquet/train.parquet --output-dir results/report_error_audit_1234
 ```
 
 ## Current reference-free LightGBM schema (2026-11-05)

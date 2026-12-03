@@ -13,6 +13,15 @@ const server = createServer(async (req, res) => {
   if (req.url === '/api/chat') {
     let raw = ''; for await (const chunk of req) raw += chunk;
     const { question } = JSON.parse(raw);
+    assert.equal(req.headers['ngrok-skip-browser-warning'], '1');
+    if (question === 'HTML 200' || question === 'HTML 502') {
+      res.writeHead(question === 'HTML 200' ? 200 : 502, { 'Content-Type': 'text/html' });
+      res.end('<!DOCTYPE html><html>upstream private details</html>'); return;
+    }
+    if (question === 'HTML trong stream') {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+      res.end('<!DOCTYPE html>\n'); return;
+    }
     open.add(res); res.on('close', () => open.delete(res));
     if (question === 'Chờ mãi') return; // no response headers
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache' });
@@ -54,6 +63,14 @@ try {
     await page.getByRole('textbox', { name: 'Câu hỏi pháp luật' }).fill(question);
     await page.getByRole('button', { name: 'Gửi ↑', exact: true }).click();
   };
+  for (const q of ['HTML 200', 'HTML 502', 'HTML trong stream']) {
+    await submit(q);
+    await page.getByRole('button', { name: 'Gửi ↑', exact: true }).waitFor();
+    const error = await page.locator('.turn').last().locator('.error').innerText();
+    assert.ok(error.includes('API'), JSON.stringify({ q, error }));
+    assert.ok(!error.includes('Unexpected token') && !error.includes('private details'));
+  }
+  console.log('PASS: HTML responses and corrupt NDJSON show actionable errors and unlock controls');
   await submit('Done chưa đóng');
   await page.locator('.turn .answer').getByText('Nội dung thử', { exact: false }).waitFor();
   await page.getByRole('button', { name: 'Gửi ↑', exact: true }).waitFor({ timeout: 3000 });

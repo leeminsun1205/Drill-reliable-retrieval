@@ -278,3 +278,21 @@ python -m pytest tests/test_demo_runtime.py tests/test_demo_api.py tests/test_de
 
 78 tests passed with mocked models/devices. A tiny real FAISS CPU index also
 passed a local allocation check; full-corpus CPU RAM usage remains unmeasured.
+
+### HTML returned by API/tunnel (2026-11-11)
+
+Frontend API calls now send `ngrok-skip-browser-warning: 1`, the client-header
+method documented at https://ngrok.com/docs/pricing-limits/free-plan-limits .
+Chat expects application/x-ndjson and checks response Content-Type before reading
+stream events. HTML success/error pages, unexpected formats and malformed
+NDJSON show actionable API/tunnel messages rather than raw JSON SyntaxError.
+Structured JSON HTTP error details remain visible; HTML provider contents are
+never echoed. Health polling requests JSON without cache and carries the same
+tunnel header. These checks do not fix an offline backend, wrong port/domain
+or an exhausted tunnel quota. A received <!DOCTYPE page alone does not prove
+which of these upstream causes occurred; inspect HTTP status and local API.
+
+Validation: 14 frontend tests, the production build and both Chromium browser
+suites passed. The local HTTP suite checks HTML 200/502 and malformed stream
+data as well as cleanup preserving the actual error instead of replacing it
+with a manual-stop message. Live tunnel reachability is still environment-specific.

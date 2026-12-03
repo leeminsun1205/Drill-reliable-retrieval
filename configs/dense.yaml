@@ -3,8 +3,8 @@ method: dense
 seed: 42
 
 data:
-  corpus_path: data/legal-corpus.parquet
-  train_path: data/train.parquet
+  corpus_path: data/dataset/parquet/legal-corpus.parquet
+  train_path: data/dataset/parquet/train.parquet
   dev_fraction: 0.2
 
 retrieval:

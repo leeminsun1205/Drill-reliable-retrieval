@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import ReactMarkdown from 'react-markdown';
 import { contextFor, beforeEdit, exportMarkdown, linkCitations, loadConversations, newConversation, newTurn, STORAGE_KEY } from './state';
 import type { Conversation, Evidence, Turn } from './state';
+import { API_HEADERS, requireChatStream, parseStreamEvent } from './network';
 import './style.css';
 
 type StreamEvent = { type: string; message?: string; stage?: string; text?: string; evidence?: Evidence[]; questions?: string[] };
@@ -75,7 +76,7 @@ function App() {
     return () => window.removeEventListener('pagehide', save);
   }, []);
   useEffect(() => {
-    const check = () => fetch('/api/health').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(d => setReady(d.ready)).catch(() => setReady(false));
+    const check = () => fetch('/api/health', { headers: { ...API_HEADERS, Accept: 'application/json' }, cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(d => setReady(d.ready)).catch(() => setReady(false));
     void check(); const timer = setInterval(check, 15000); return () => clearInterval(timer);
   }, []);
   useEffect(() => { if (!busy) return; const timer = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(timer); }, [busy]);
@@ -149,17 +150,14 @@ function App() {
     setQuestion(''); setEditing(null); setSource(null); setFollow(true);
     let completed = false;
     try {
-      const response = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: text, history }), signal: controller.signal });
+      const response = await fetch('/api/chat', { method: 'POST', headers: { ...API_HEADERS, 'Content-Type': 'application/json', Accept: 'application/x-ndjson' }, body: JSON.stringify({ question: text, history }), signal: controller.signal });
       watchIdle();
-      if (!response.ok) {
-        const body = await response.json();
-        throw new Error(typeof body.detail === 'string' ? body.detail : 'Câu hỏi hoặc lịch sử không hợp lệ. Vui lòng rút ngắn và thử lại.');
-      }
+      await requireChatStream(response);
       if (!response.body) throw new Error('Không nhận được luồng trả lời.');
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
       const accept = (line: string) => {
         if (!line.trim()) return;
-        const item: StreamEvent = JSON.parse(line);
+        const item = parseStreamEvent<StreamEvent>(line);
         if (item.type === 'error') throw new Error(item.message);
         if (item.type === 'done') completed = true;
         update(t => ({ ...t,
@@ -188,7 +186,9 @@ function App() {
       }
       if (!completed) throw new Error('Kết nối bị gián đoạn. Bạn có thể gửi lại câu hỏi.');
     } catch (error) {
-      update(t => ({ ...t, status: '', complete: false, error: controller.signal.aborted ? (timedOut ? 'Kết nối không nhận được dữ liệu trong 90 giây. Bạn có thể gửi lại câu hỏi.' : 'Đã dừng lượt trả lời. Bạn có thể gửi lại khi cần.') : error instanceof Error ? error.message : 'Chưa xử lý được câu hỏi.', elapsed: Date.now() - turn.started }));
+      // Snapshot before finally aborts transport cleanup; React can defer this updater.
+      const message = controller.signal.aborted ? (timedOut ? 'Kết nối không nhận được dữ liệu trong 90 giây. Bạn có thể gửi lại câu hỏi.' : 'Đã dừng lượt trả lời. Bạn có thể gửi lại khi cần.') : error instanceof Error ? error.message : 'Chưa xử lý được câu hỏi.';
+      update(t => ({ ...t, status: '', complete: false, error: message, elapsed: Date.now() - turn.started }));
     } finally {
       clearTimeout(idleTimer!); controller.abort();
       if (running.current?.controller === controller) {

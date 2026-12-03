@@ -3,6 +3,11 @@
 from pathlib import Path
 
 LOCAL_DATA_DIR = Path("data")
+LOCAL_DATASET_DIR = LOCAL_DATA_DIR / "dataset"
+LOCAL_EDITABLE_CORPUS = LOCAL_DATASET_DIR / "json" / "legal-corpus.json"
+LOCAL_LEGAL_TEXT_DIR = LOCAL_DATA_DIR / "laws"
+LOCAL_STATS_DIR = LOCAL_DATA_DIR / "stats"
+LOCAL_VBPL_DIR = LOCAL_DATA_DIR / "cache" / "vbpl"
 KAGGLE_DATASET_DIR = Path("/kaggle/input/datasets/lmnhnht125/wedev-vlsp")
 KAGGLE_INPUT_DIR = Path("/kaggle/input")
 
@@ -16,7 +21,12 @@ def resolve_data_file(path: str | Path | None, *, filename: str) -> Path:
     candidates: list[Path] = []
     if path is not None:
         candidates.append(Path(path).expanduser())
-    candidates.extend([LOCAL_DATA_DIR / filename, KAGGLE_DATASET_DIR / filename])
+    file_format = Path(filename).suffix.lstrip(".")
+    candidates.extend([
+        LOCAL_DATA_DIR / "dataset" / file_format / filename,
+        LOCAL_DATA_DIR / filename,
+        KAGGLE_DATASET_DIR / filename,
+    ])
 
     unique_candidates: list[Path] = []
     seen: set[str] = set()

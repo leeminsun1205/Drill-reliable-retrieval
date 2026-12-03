@@ -84,7 +84,7 @@ article-level retrieval units; 59,628 non-blank articles are indexed. Article
 IDs (`aid`) are the prediction unit. These corpus statistics are stated in
 prose to avoid mixing corpus-only fields with query-split columns.
 
-**Source:** local `data/train.parquet`, persisted split inside
+**Source:** local `data/dataset/parquet/train.parquet`, persisted split inside
 `results/pool50_epoch1_lightgbm_feature_screen.tar.gz`, `docs/dataset.md`,
 `docs/evaluation.md`, and the official DRiLL overview.
 

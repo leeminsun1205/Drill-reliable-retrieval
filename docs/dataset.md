@@ -1,5 +1,75 @@
 # Dataset
 
+## Local dataset layout
+
+```text
+data/
+  dataset/
+    json/
+      legal-corpus.json
+      public_test.json
+      private_test.json
+    parquet/
+      legal-corpus.parquet
+      train.parquet
+  laws/
+    <id>.txt
+  stats/
+    corpus_stats.json
+    article_metadata_audit.json
+    article_metadata_audit.tsv
+    article_number_review.tsv
+    body_restoration.json
+    legal_source_inventory.tsv
+    metadata_verification.json
+    verification_pending.tsv
+    history/
+  cache/
+    vbpl/
+```
+
+Both local corpus formats contain the same enriched version, including the
+25 reviewed body restorations. JSON is the editable source. Run the exporter
+from the repository root to regenerate and verify the Parquet file.
+
+```bash
+python scripts/export_corpus_parquet.py
+```
+
+The exporter checks document and article ID order against the existing
+destination and verifies full row equality with JSON before replacing it.
+Both formats store `law_name` at the document level and `article_number`
+and `article_title` in each `content` item. The latter two fields are strings.
+
+The measured enriched corpus contains 2,157 named documents and 59,636 unique
+article IDs, with 59,627 nonblank bodies, 59,355 nonblank numbers, and
+58,798 nonblank titles. All 2,505 distinct train gold aids have bodies.
+The train, public, and private files contain 2,190, 312, and 627 queries
+respectively. `data/stats/corpus_stats.json` records the counts and hashes.
+
+The local Parquet export replaced the original benchmark file at the same
+path. In a direct comparison, 40 article bodies and the `law_id` of the
+social-insurance draft at `id=639` differed from the original. All document
+IDs, article IDs, their order, and the train file hash matched. The original
+benchmark corpus remains the input for reproducing historical metrics and is
+available at the Kaggle input path below. The measured SHA-256 of the
+replaced file was
+`abd2a112955ae9552c3cc0165f8117e138fb35ef52797456afdb36740dace501`.
+
+The consolidation moved 2,104 nonempty legal texts into `data/laws/` and
+removed 2,083 empty TXT placeholders. There is one TXT per available ID.
+The inventory includes the new path, former path, and SHA-256, and lists
+53 documents without a local text. Historical source paths can be resolved
+through that inventory. The historical reports in `data/stats/history/`
+record earlier enrichment decisions. The VBPL snapshot remains available
+in `data/cache/vbpl/` for source regeneration.
+
+The regenerated article audit checks 58,798 titled records in the maintained
+JSON against the consolidated TXT directory. It reports one number difference
+for the previously verified Điều 72 in `id=829` and two title differences
+against local TXT. The additional title difference in `id=1257` is the
+truncated last letter of “Khiếu nại, tố cáo” in the TXT heading.
+
 ## Persisted train/development partition statistics
 
 The official 2,190 labeled queries are partitioned by the persisted seed-42
@@ -32,7 +102,7 @@ tune the retrieval or output-selection policy.
 
 ## Raw legal corpus
 
-The current Kaggle input path is:
+The original benchmark's Kaggle input path is:
 
 ```text
 /kaggle/input/datasets/lmnhnht125/wedev-vlsp/legal-corpus.parquet
@@ -62,6 +132,73 @@ are excluded by the normal loader. Thus a title-enrichment effort has 2,157 law
 identifiers to resolve if it audits every raw document, or 2,156 retrieval-active
 laws if it targets only documents with indexable articles.
 
+A local check on 2026-11-30 compared the decoded rows from the original
+Parquet, the raw JSON copy, and the initial formatted JSON before adding
+metadata fields. All three had identical document and article records,
+including article order, body strings, and the same eight blank records.
+
+A later audit after manual enrichment found the same ordered 59,636
+`(id, aid)` pairs in the formatted corpus and both raw files. The formatted
+corpus had no duplicate, added, removed, or reassigned `aid` values. Six
+article bodies differed from the raw JSON. In `id=47`, the raw fragment at
+`aid=1257` is included in the formatted body at `aid=1256` after comparison
+normalization. `aid=1257` is still present with a blank body and is absent
+from all 2,190 training label lists. This gives 59,627 nonblank formatted
+bodies versus 59,628 in the raw corpus.
+
+The maintained `data/dataset/json/legal-corpus.json` has `law_name` at the
+document level and `article_number` and `article_title` at the article level.
+Unknown `law_name`, `article_number`, and `article_title` values are stored
+as `""`. A verified number can accompany an empty title when the source
+prints a number and immediately starts the article body.
+The export initially assigned `article_number` from the one-based position in
+the document's `content` array and stored it as a JSON string. Position-derived
+values require source verification before use as legal citations or authoritative
+reference targets. The string type supports verified identifiers such as `8a`.
+
+For `id=47` (`100/2019/NĐ-CP`), the project owner identified a numbering
+offset after the empty record `aid=1257`. The local formatted export records
+`article_number` values `12` through `86` for `aid=1258` through `aid=1332`,
+previously numbered `13` through `87`. The empty record retains its blank
+`article_number` and its original position. The new range starts and ends at
+the corresponding headings in `data/laws/47.txt`. The strict count check
+reports 86 TXT headings and 87 corpus records for this document.
+
+For `id=322` (`43/2013/QH13`), the formatted corpus was corrected from
+`article_number` values `14`–`73` to `13`–`72` for `aid=9623`–`9682`.
+The new endpoints match the headings for *Chi phí trong đấu thầu* and
+*Bảo đảm thực hiện hợp đồng* in `data/laws/322.txt`. A second correction
+shifted `aid=9691`–`9707` from `article_number` values `82`–`98` to `80`–`96`.
+
+For `id=436` (`114/2021/NĐ-CP`), `aid=12493`–`12533` were renumbered from
+`59`–`99` to `60`–`100`. Both endpoint titles match the headings in
+`data/laws/436.txt`.
+
+For `id=553` (`25/2008/QH12`), `aid=15895`–`15944` were renumbered from
+`4`–`53` to `3`–`52`. The new first and last numbers match the headings
+in `data/laws/553.txt`.
+
+For `id=747` (`66/2015/NĐ-CP`), `aid=20271`–`20285` were renumbered from
+`2`–`16` to `3`–`17`. All 15 updated numbers and titles match the headings
+in `data/laws/747.txt`.
+
+For `id=751` (`66/2006/QH11`), `aid=20396`–`20589` were renumbered from
+`10`–`203` to `9`–`202`. The separate records at `aid=20395` and `aid=20396`
+now share `article_number=9`; each contains a fragment of Điều 9 in
+`data/laws/751.txt`.
+
+For `id=768` (`23/2004/QH11`), `aid=21234`–`21268` were renumbered from
+`70`–`104` to `69`–`103`. Both `aid=21233` and `aid=21234` contain parts of
+Điều 69 in `data/laws/768.txt` and now share `article_number=69`.
+
+For `id=980` (`74/2014/QH13`), `aid=27146`–`27216` were renumbered from
+`10`–`80` to `9`–`79`. The new first and last numbers and titles match
+the headings in `data/laws/980.txt`.
+
+For `id=2003` (`50/2005/QH11`), `aid=52325`–`52463` were renumbered from
+`83`–`221` to `84`–`222`. Both endpoint titles match the headings in
+`data/laws/2003.txt`.
+
 The normal retrieval unit is an article, not the complete document. Flatten the
 corpus deterministically to:
 
@@ -74,14 +211,663 @@ content_Article
 Document-level indexing is allowed only for an explicitly documented
 document-level experiment.
 
+### Local title enrichment
+
+Place a UTF-8 source text in `data/laws/<id>.txt`, where `<id>` is the numeric
+document `id` in the formatted export. Use `python scripts/fill_article_titles.py 0`
+from the repository root for document `0`. Add `--dry-run` to preview the
+matches before saving.
+
+#### Aligning article numbers against a source TXT
+
+Preview a single document with `python scripts/align_article_numbers.py 1027`.
+It defaults to `data/laws/<id>.txt`. Add `--apply` to save the proposed
+article numbers and fill eligible blank titles in the formatted corpus.
+
+The aligner compares normalized bodies without using the stored corpus
+`article_number` as evidence. It requires at least one unique exact match,
+consistent source order, and at most three records of count difference or
+position displacement. It matches between exact anchors in order, and keeps
+only mappings shared by equally scored alignment paths. It accepts periods,
+colons and commas as heading separators, optional spaces before the
+separator, and number-only headings. Adjacent copies with
+the same heading and a one-character or empty placeholder body are collapsed.
+Other duplicate or nonconsecutive TXT numbering is flagged for review.
+
+- If several adjacent corpus records are found as ordered fragments of one
+  source article, assign that article's number to each record.
+- If several adjacent source bodies occur within one corpus record, assign
+  the first article's number and report every source number in the group.
+  Each fragment must have at least 24 normalized characters and the combined
+  fragments must cover at least 60% of the longer body.
+- If a corpus body has an exact prefix of at least 80 normalized characters
+  and a removed stretch of at least 32 characters near a formula marker, its
+  number can be matched from the surviving text. An exact suffix can follow
+  the removed stretch. The report lists source articles with no mapped record.
+
+Other one-to-one matches can use a 90% similarity threshold, with additional
+shared text near an edge. General fuzzy matching is limited to 6,000 characters
+per body. The command preserves existing nonblank titles (reporting conflicts),
+and leaves titles blank when they would duplicate the full body. It does not
+alter `aid`, article bodies, record order, or review lists.
+
+#### Auditing all stored article titles and numbers
+
+Run `python scripts/audit_article_metadata.py` from the repository root.
+It checks every nonblank title in the formatted export against
+`data/laws/<id>.txt`. Add `--id 293` to check
+one document. The default reports are `data/stats/article_metadata_audit.tsv`
+and `data/stats/article_metadata_audit.json`. With `--id`, the default names
+end in `_selected.tsv` and `_selected.json`.
+
+The audit checks normalized body equality independently of the stored
+article number. When exact comparison gives no answer, it scores the
+matching heading and other candidate bodies by multiset Sørensen–Dice
+similarity over character 5-grams. Candidate selection uses the stored
+heading and number plus passages shared with the body. A nonexact
+alternative needs a source with an exact anchor elsewhere, at least 92%
+similarity, a 10-point lead over the stored heading, and a five-point lead
+over the next alternative. The report keeps source line numbers and flags
+quoted amendments, fragments, and competing bodies for review. A body
+that resembles an already verified article is reported as a body conflict
+when its own heading is present in the source. The command uses local
+files only and reads the corpus without modifying it.
+
+The summary also reproduces the previous heading-only cohort for complete
+documents. These are records for which the old parser found the stored
+number and title but no unique exact body match. The cohort histogram
+scores the body against that stored heading instead of the best alternative.
+Similarity measures shared text and cannot establish legal identity by
+itself.
+
+The measured local run checked 58,760 titled records in 2,053 documents
+in 44.41 seconds. In the previous cohort of 4,129 records, similarities
+were at least 95% for 3,381, 90% to under 95% for 267, 80% to under 90% for
+139, 60% to under 80% for 95, and below 60% for 247. The new checks
+supported the existing article for 4,064 records by exact matches,
+variants, fragments, or quoted amendments. One body conflict and 64
+heading-only records remained in the automated cohort report.
+Of the 247 records below 60% on the old comparison, 157 were text
+fragments, 62 matched quoted amendments, four became exact matches
+after recognizing their source headings, and three had similar bodies
+under the same heading. The other 21 had heading evidence only.
+
+That run produced zero proposed number changes, one cross-article
+body conflict, and one title mismatch. The body at `aid=22581` resembles
+Điều 49 in the local TXT, but the published consolidated text places the
+corpus wording in Điều 72. The title mismatch at `aid=10166` reproduces
+the local TXT spelling error already corrected using the original
+gazette. Another 963 records lacked a reliable alignment, and 265 had
+no parseable local source. The audit measures coverage against these
+inputs and leaves their source text and the corpus unchanged. See the
+[consolidated text of Điều 72](https://datafiles.chinhphu.vn/cpp/files/vbpq/2021/04/10bgtvt.signed.pdf#page=42)
+and [the original heading of Điều 167](https://congbao.chinhphu.vn/tai-ve-van-ban-so-131-2021-nd-cp-36470-39262?format=pdf).
+
+The follow-up reviewed the 21 low-similarity records with heading evidence
+only, the 79 records in `id=829`, and the numbered records flagged for
+missing or ambiguous evidence. It checks the body against its enclosing
+article when the source quotes another instrument, and uses the first verified
+article when a corpus record combines several. For example, `id=287` assigns
+four formerly position-numbered fragments to Điều 1. In `id=2151`,
+`aid=59592` starts at Điều 16 and also contains text from Điều 17–19.
+In `id=829`, the published Điều 72 confirms the body of `aid=22581`
+and gives its title as “Điều kiện công nhận đạt yêu cầu”. The automated
+audit still proposes a different number for that record because its local TXT
+has a conflicting body and heading. See the
+[published consolidated text](https://datafiles.chinhphu.vn/cpp/files/vbpq/2021/04/10bgtvt.signed.pdf#page=42).
+
+The measured pass changed metadata for 313 records in 71 documents. Both
+derived exports received 36 verified renumberings and 47 title edits. It
+cleared 245 positional numbers on non-article records and 18 numbers in
+17 documents where the evidence was insufficient. The formatted export
+has 59,355 nonempty article numbers and 58,798 nonempty article titles.
+The post-edit automated audit checks those 58,798 titles against local TXT.
+The review records the old values, new values, evidence, and decisions in
+`data/stats/article_number_review.tsv`. The 18 unresolved records are listed in
+`data/stats/verification_pending.tsv`. Both exports preserve the ordered
+59,636 `aid` values, their pre-review body digests, and all 2,505 distinct
+training-label `aid` values. The reference graph's position-based numbering
+does not consume these metadata edits.
+
+On a local read-only check of 118 IDs in `remain.txt`, 47 documents matched
+all records and source headings, and 37 had partial alignment. The aligner
+found proposed number changes for 23 documents. Of the 34 rejected documents,
+19 had irregular TXT numbering and 15 lacked an exact anchor. In `id=1329`,
+the aligner matched the surviving prefix of Điều 9 and reported Điều 10–12
+as unmatched. This audit measured matching coverage, not annotation accuracy.
+
+After review, the batch applied changes for 41 of those 118 documents and
+removed those IDs from `remain.txt`, leaving 77. It supplied 41 law names,
+corrected 66 article numbers, and filled 378 titles. Another 90 titles were
+intentionally blank because they would duplicate the full body. The updated
+documents included two split groups and six merged groups. Four already
+aligned documents (`1190`, `1504`, `1600`, `1995`) stayed on the review list
+because cross-checking the source revealed missing substantive text. All
+59,636 ordered `aid` values were preserved.
+
+A follow-up local review covered all 77 remaining documents. It filled 77
+document names and 1,999 article titles and corrected 262 article numbers.
+The review closed 45 IDs, leaving 32 in `data/stats/history/remain.txt` with missing or
+incomplete text, a duplicate body replacing a different article, or an
+empty record. The local audit `data/stats/history/remain_review.tsv` records the result
+for each ID, the unmatched `aid` values, missing article numbers and source
+provenance. Document `1703` returned to the list after comparison showed
+that the corpus has only the first clause of Điều 61 in the attached quy chế.
+
+This review also used evidence beyond the automatic aligner's three-record
+window. It checked misspelled or omitted headings, matched the numbered
+attachment when that is the scope captured by the corpus, and distinguished
+outer provisions from provisions quoted in an amendment. Six wrong-source
+TXT files were checked against the corresponding records in the local
+`legacy-content.parquet` snapshot. Document `1597` was checked against the
+[text of Decision 2899/QĐ-BTNMT dated 28 October 2022](https://luatvietnam.vn/co-cau-to-chuc/quyet-dinh-2899-qd-btnmt-bo-tai-nguyen-va-moi-truong-233510-d1.html).
+For a merged record, the first article containing its text determines the
+number. Whole omitted articles have no inferred `aid`. The follow-up
+preserved all 59,636 `aid` values, their order and every `content_Article`
+value. Its SHA-256 verification over ordered document IDs, law IDs,
+`aid` values and bodies matched before and after the metadata writes.
+
+A subsequent measured coverage audit counted 2,157 distinct `law_id` values
+and 1,947 nonblank `law_name` values. Every named document contains at least
+one nonblank `article_number`. The only named records with both article
+fields blank are `aid=1257` (an empty fragment) and `aid=33919` (a preamble).
+Of the named documents, 1,817 have titles on every record, 73 have titles on
+some records, and 57 have every title blank. In 51 of those 57 documents,
+each would-be title repeats the article body. Across all named documents,
+290 records have blank titles. Source comparison found 252 repeated bodies,
+15 headings without separate title text, and 11 records with separate source
+titles that were not yet populated.
+
+Name coverage measures field presence. The audit found that `id=1205`
+stored the title of a different Decision 436/QĐ-TTg. Its article bodies point
+to the [decision dated 25 April 2023 on Viet Nam–Republic of Korea social insurance](https://chinhphu.vn/?classid=2&docid=207797&pageid=27160).
+The project owner corrected the metadata and source TXT. The three article
+bodies match the text printed on their respective heading lines, so their
+title fields are intentionally blank.
+
+A follow-up filled all 11 verified separate titles in seven documents. The
+write changed only those title fields and left 279 blank title fields across
+named documents at that point. The review found a numbering offset in
+`id=672`, where `aid=18461`
+contains the bodies of Điều 27 and Điều 28. The following records
+`aid=18462..18488` stored numbers 28–54 for bodies of Điều 29–55. The
+subsequent repair changed those 27 numbers and the four mismatched titles
+in `aid=18462..18465`. It assigned Điều 27 to the record containing both
+Điều 27 and Điều 28. The aligner now accepts a standalone heading such as
+`Điều 32` without a separator.
+
+The same reviewed batch supplied 64 document names and 643 previously blank
+article titles using local TXT files. Document identity was checked using
+unique substantive body matches independently of the stored numbering. The
+batch assigned titles when the verified source body and stored number agreed,
+with additional manual checks for short or merged bodies. It also removed
+issuer text appended to the names of `id=1242` and `id=2081`.
+
+At this stage the corpus had 2,011 named documents. Of the 146 remaining
+unnamed documents, 92 had a nonempty local TXT and 54 did not.
+The pass found 715 blank title fields in named documents. Among these, 300 were
+confirmed duplicate text or source headings without separate titles, and
+407 needed further source review. `data/stats/history/remain.txt` tracks the 32 unresolved
+documents selected in the earlier pass. The new batch also identified
+truncated bodies at `aid=12865` (`id=454`, Điều 6 before a table) and
+`aid=28772` (`id=1059`, Điều 9 before a formula). Both documents lose
+subsequent articles and were outside that pass's three-record window.
+
+The before/after digest over document IDs, law IDs, ordered aids and body
+values matched. A check of the formatted export against `train.parquet`
+found all 2,505 distinct relevance aids from 2,190 queries present with
+nonblank bodies.
+
+The final enrichment pass filled the remaining 146 document names, added
+929 article titles and corrected 25 article-number fields. For 134 names it
+used local TXT or a current or legacy snapshot candidate selected by
+distinctive body matches. The last 12 names were resolved with source review.
+The matched records for `id=639` and `id=2027` are drafts with incomplete
+promulgation fields. Their names identify them as drafts.
+See the [social insurance draft](https://cdn.thuvienphapluat.vn/uploads/tintuc/2023/06/01/03%20D%E1%BB%B1%20th%E1%BA%A3o%20Lu%E1%BA%ADt%20BHXH%20%28s%E1%BB%ADa%20%C4%91%E1%BB%95i%29.docx)
+and [National Assembly discussion of the draft guarding law](https://quochoi.vn/tintuc/Pages/tin-hoat-dong-cua-quoc-hoi.aspx?ItemID=84798).
+Local source provenance and all metadata changes from the pass are listed in
+`data/stats/history/metadata_enrichment.json`.
+
+The formatted corpus now has 2,157 named documents and 57,968 article
+records with titles. Its 1,668 blank titles include 528 verified duplicate
+texts or headings without a separate title. Another 1,126 need further
+numbering or source review. The remaining 14 are preambles, empty records,
+missing bodies, or formatting and boundary exceptions. These counts are
+recorded in `data/stats/history/metadata_title_audit.tsv`.
+
+The initial body-restored export applied 24 source-verified text insertions
+across 22 documents. Document and article IDs kept their original order, and
+each original body was a substring of the corresponding restored body.
+`data/stats/body_restoration.json` records source and original-body
+hashes, exact text insertions, and review status for the 34 previously
+flagged documents. The restored version addresses all previously identified
+gaps in 10 of these documents. Twelve other documents gain verified text and
+still lack whole articles. The other 12 remain under review, including a
+duplicate body and gaps without a unique insertion point or existing article
+ID. The maintained JSON incorporates this work and the later Điều 59 correction.
+
+Measured by distinct document ID, 85 documents still have titles or numbers
+that require source verification. The restored-body review leaves 24
+documents open, and the metadata renumbering pass records five other
+documents with an unmapped Điều 2. These three groups do not overlap, giving
+114 documents with substantive work pending in the recorded reviews.
+`data/stats/history/remain.txt` still lists the 32 documents from the earlier corpus pass.
+
+A follow-up verified all 2,157 document names. It found 2,148 records with
+matching body evidence and matching or equivalent names, including seven
+whose source heading layout required manual review. Nine names were
+confirmed against published source records. Eight stored names were cleaned
+to remove publisher or issuer wording, or to match the published title.
+`data/stats/history/law_name_verification.tsv` records the evidence for every document.
+
+The follow-up added 719 article titles and corrected 521 article-number
+fields. Its checks distinguish the promulgating provision from a numbered
+attachment and match fragments to verified bodies. Records in instruments
+that use sections or points without separate articles remain titleless.
+The metadata queue fell from 1,126 records in 85 documents to 140 records in
+38 documents. The public draft checked for `id=639` differs from the
+benchmark wording in some provisions. The review applied only separately
+verified mappings for that draft. See the
+[published draft text](https://xaydungchinhsach.chinhphu.vn/toan-van-du-thao-luat-bao-hiem-xa-hoi-sua-doi-119230317095523224.htm).
+
+`data/stats/metadata_verification.json` records the source for the changes.
+`data/stats/verification_pending.tsv` includes the remaining metadata and body
+findings by ID and aid. The raw JSON and Parquet both contain identical
+Điều 58 bodies at `aid=31698` and `aid=31699` in `id=1163`. The latter
+occupies the position between the source-matched Điều 58 and Điều 60.
+The body-restored export now replaces that copy with the complete four-clause
+Điều 59 and sets its number and title from the original decree. The manifest
+records this as a replacement in addition to the 24 previous insertions.
+The original Kaggle Parquet retains the duplicate. Both local exports
+include the verified replacement and the same 59,636 article IDs in order. See the
+[original decree in Công báo](https://congbao.chinhphu.vn/tai-ve-van-ban-so-41-2018-nd-cp-26145-21817#page=49).
+
+`aid=40359` in `id=1504` still lacks a verified insertion point for the end of
+Điều 6. For `id=2008`, the last supplied record, `aid=52679`, ends at the
+introduction to the first table in Điều 44. The source continues through
+Điều 71. Điều 45–71 lack existing corpus IDs. See the
+[Ministry of Health source](https://kcb.vn/upload/2005611/20210723//THONG-TU-HUONG-DAN-HOAT-DONG-TRUYEN-MAU-SO-26.2013.TT_.BYT_16.9.13.pdf#page=34).
+
+After verifying the 28 May 2023 draft revision for `id=639`, both formatted
+exports gained its 73 remaining titles. At that point, the formatted benchmark
+had 58,760 nonblank article titles. The verification queue had 67 article
+records in 37 documents with unresolved numbers or titles and 66 distinct
+documents including the recorded body and unmapped-article findings.
+
+A read-only source check selected the 1,924 formatted documents in which
+every record already had a title. Their 57,356 records included 52,051
+with both the stored heading and normalized body supported by a local
+source, and 4,126 with the stored heading present but no exact body match.
+The comparison uses headings from the two source folders, now under `data/laws/`, NFC, case
+folding, and alphanumeric-only body keys. A body match inside a quoted
+amendment requires inspection of the enclosing article before it can be
+used as evidence.
+
+Source review corrected 146 article numbers and 23 titles in seven of
+those documents in both derived exports. For example, `aid=58918` maps
+to Điều 48 of the election law, and the preceding record contains Điều 47
+after the body of Điều 46. The review preserves the numbering printed in
+the source even when it repeats or runs out of order. It assigns fragments
+inside a quoted amendment to the enclosing article. The reviewed changes
+and source links are recorded in `data/stats/metadata_verification.json`. See the
+[original election law](https://pbgdpl.quangninh.gov.vn/wp-content/uploads/2026/01/Luat-Bau-cu-DBQH-DBHDND-85_2015_QH13_282376.pdf#page=25).
+
+After the changes, 52,171 records matched both body and heading, 4,129
+matched the heading alone, and 1,009 lacked a matching local heading.
+The other 47 apparent disagreements were checked individually. Forty-six
+were quoted headings inside a verified enclosing article, and one was a
+spelling difference between the local TXT and the official gazette. This
+check does not cover documents with a blank title or certify the completeness
+of the corpus bodies.
+
+A read-only join against the saved checkpoint-1234 reranker predictions
+covered the same 438 development query IDs as the archived split. All 14,193
+distinct reranker candidate aids join to the formatted corpus and have a
+document name. Of these, 13,925 also have a separate article title. This
+measures metadata availability on the frozen candidates. Retrieval quality
+with metadata has yet to be measured.
+
+The formatted JSON SHA-256 was
+`926a959e3d1fbd6856e7eacf180ed4ad7ed38913b72678681f612a466a0aa3c7`.
+The complete results archive SHA-256 was
+`abceb131eb131e92714376b49a284f147d3e185ce62790e079f97f4caf9c731f`.
+
+To process an inclusive ID range, pass its first and last IDs. For example,
+preview a batch from the VBPL TXT exports with:
+
+```bash
+python scripts/fill_article_titles.py 101 110 --source-dir data/laws --dry-run
+```
+
+Remove `--dry-run` to save the batch's changes in one atomic write. The command
+checks heading counts for each document and reports skipped IDs with reasons.
+If a document is skipped, the batch continues and exits with status 1 after
+saving any successful changes. Single-ID runs use the same matching rules.
+
+Add `easy` at the end for a single document whose remaining titles will be
+reviewed manually:
+
+```bash
+python scripts/fill_article_titles.py 310 --source-dir data/laws --dry-run easy
+```
+
+The mode requires equal heading and record counts, agreement on position for
+all unique exact body matches, and at least one title that the regular matcher
+can fill or confirm as already correct. It then proposes titles for remaining
+records by their position. The CLI marks each such proposal `positional (easy)`.
+Remove `--dry-run` to save the empty fields. Existing titles and the remaining-ID report
+are preserved. In a local dry run for `id=310`, one already-correct title
+qualified under the regular rules and `easy` proposed 17 more by position.
+When the proposed title equals the entire article body after comparison
+normalization, `easy` reports it as `filled` and leaves `article_title` empty.
+The CLI labels the outcome `title left empty (same as body)` and includes it
+in the filled count. A local dry run for `id=567` reported this outcome
+for Điều 2 and Điều 3.
+
+A subsequent audit across all 59,636 formatted `aid` values found one
+nonblank `article_title` identical to its full `content_Article`: `aid=10537`
+in `id=349` (`145/2016/TT-BTC`). Its title was cleared. Comparison
+normalization identified no additional duplicates in that audit.
+
+To apply the same `easy` rules to every ID in `data/missing.txt`, run:
+
+```bash
+python scripts/fill_missing_titles.py
+```
+
+This command reads one numeric document ID per line and keeps the first
+occurrence of each ID. It uses `data/laws/<id>.txt` and publishes successful
+updates in a single atomic corpus write. It reports skipped IDs and returns
+exit status 1 if any documents are skipped. Its counts distinguish written
+titles, the subset matched by position, and intentionally blank titles.
+`--dry-run` previews changes, and the command leaves both ID lists intact.
+On a local copy of the corpus with 148 IDs in `missing.txt`, the command
+updated all 148 documents in about two minutes, wrote 4,520 titles (338 by
+position), and left 36 body-only articles intentionally blank.
+
+To fill only complete documents from the crawl exports, run:
+
+```bash
+python scripts/fill_remaining_titles.py
+```
+
+By default the command reads `data/laws/<id>.txt` for every corpus document
+from ID `181` onward. It saves a document only if the source verifies its name
+and every article title. Otherwise it leaves that document untouched and
+includes its ID in `data/stats/remain.txt`, one ID per line in ascending order. The
+report is rebuilt each run. The command prints only the TXT filenames for
+documents updated during that run. Use `--start-id` to select a different first
+ID. With `--corpus`, the report is saved beside the selected formatted corpus.
+This batch command continues to require equal counts, including when a
+single-ID run has already filled some titles for a document in the report.
+In a measured run on a working copy of the formatted corpus, the command
+processed the 1,976 documents from `181` through `2156`, saved 1,362 complete
+documents, and listed 614 unresolved IDs. The original corpus was unchanged.
+
+The script fills an empty `law_name` from the uppercase title block immediately
+below a standalone document-type line such as `THÔNG TƯ` or `NGHỊ ĐỊNH`.
+Wrapped title lines are joined with spaces. An existing name is retained and
+any difference from the extracted name is reported. The extracted names for
+IDs `0`, `1`, and `2` matched the manually entered names exactly in a local
+comparison.
+
+The script normalizes the TXT to NFC before extracting standalone
+`Điều N. Tiêu đề` lines with an integer `N`. Headings with a suffix such
+as `1a` stay in the surrounding source text rather than starting a new record.
+For `id=90` (`09/2021/TT-BTNMT`), this kept `Điều 9b`, `Điều 5a`, and
+`Điều 5b` within the body of Điều 8 and produced 11 exact matches in a
+local dry run. An alphabetic title can start immediately after the period.
+For `id=38` (`88/2019/NĐ-CP`), this
+recognizes `Điều 56.Thẩm quyền lập biên bản vi phạm hành chính` and the local
+dry run matches all 59 articles.
+
+For `id=309` (`01/2007/TT-BKHCN`), the source uses standalone `N. Title`
+headings numbered 1–67 without the `Điều` prefix. A one-off import verified
+that the full sequence matched the corpus `article_number` values, then
+added the parser's expected prefix to those headings in a temporary copy.
+The regular matcher filled the document name and all 67 titles in the
+formatted corpus. It matched 66 bodies exactly and matched point 60
+(`aid=9277`) at 93.45% character similarity against a longer source body.
+The source and `data/stats/history/remain.txt` retained their original bytes.
+
+Range and batch runs require the number of TXT headings to equal the number
+of corpus article records, including blank records. The matcher compares
+each source body with the target document's `content_Article` values after
+NFC normalization, Unicode case
+folding, and whitespace removal. The comparison also treats typographic
+variants of hyphens, dashes, quotation marks and ellipses as equal. Digits,
+Vietnamese diacritics and clause and point labels remain in the comparison.
+A following standalone section or chapter heading ends the body. The first
+pass matches unique, nonempty full bodies.
+
+In a single-ID run (`python scripts/fill_article_titles.py <id>`), unequal
+counts are allowed when the number of unique exact body matches exceeds 80%
+of the larger count. The command reports the count discrepancy and fills
+the exact matches, including matches shifted in position. Approximate
+matching is disabled for unequal counts. A single-ID run never writes
+`data/stats/history/remain.txt`. In a local dry run for `id=267` (`155/2020/NĐ-CP`), the
+309 TXT headings yielded 263 unique exact matches across 311 corpus records
+(84.6%). The other 48 corpus records were reported as missing. A range run
+over the same ID rejected the unequal counts.
+
+With equal counts, at least 30% exact matches, and agreement on
+position for all exact matches, the script also considers unmatched bodies at
+the same position. Both bodies
+must be nonempty and unique, the source body must be unused by exact matching,
+and `SequenceMatcher` with `autojunk=False` must give the normalized bodies
+at least 85% character similarity. The CLI prints the similarity for each
+approximate match. Missing matches, duplicate bodies, and conflicts with
+existing titles are reported by `aid`. Only empty `article_title` fields are
+updated.
+
+A local comparison on 2026-12-02 found that the VBPL TXT for `id=126` and
+`id=130` contains every numbered heading in corpus order. For `id=126`
+(`37/2016/TT-NHNN`), 32 of 53 bodies matched exactly. The remaining 21
+same-position pairs had 99.13–99.97% character similarity and differed in
+details such as punctuation, spelling, or reference numbers. The source HTML
+also uses images with empty `alt` values for the formulas in Điều 28, so
+those images contribute no text to the TXT export. For `id=130`
+(`03/2016/TT-NHNN`), 3 of 51 bodies matched exactly. Ignoring letter case
+for the diagnostic increased equality to 42 of 51. The source HTML already
+lacks some clause and point labels, for example in Điều 10 and Điều 26. All
+48 pairs flagged as missing by the previous matcher had 97.76–99.83%
+same-position similarity. Both documents fell below the former gate of more
+than 70% exact matches. A dry run after the normalization and threshold changes
+matched `id=126` at 33 exact and 20 approximate, and `id=130` at 43 exact and 8
+approximate. All already saved titles agreed with the dry-run results for
+these two documents. The crawl report from the earlier snapshot run retains
+its original matching statistics.
+
+The local source `data/laws/0.txt` for `14/2022/TT-NHNN` matched and filled
+all 12 titles, including Điều 12, `Tổ chức thực hiện`. The source SHA-256 was
+`8d01a3274f0b5294b919a29a9922ee10f84750efb1db17a140c136a724f4319e`.
+
+A local diagnostic on 2026-11-30 compared the populated TXT files for IDs
+`0` through `9` with the formatted corpus. Nine documents passed the heading
+count check, covering 430 article records. Among them, 17 returned `missing`
+at body matching despite all 17 already having a stored `article_title`.
+Direct body diffs found 14 cases where the TXT body contained an extra
+`Bổ sung` marker, two where the corpus ended in `./.` and the TXT ended in
+`.`, and one where the TXT contained an extra point `d)` at the end of
+Điều 32 of `11/2022/TT-NHNN` (`aid=43`). The body comparison keeps
+punctuation and words, so each difference prevents an exact normalized match.
+
+For document `id=11` (`19/2016/TT-NHNN`), the TXT and corpus both contain 33
+articles. The TXT had an extra overdraft phrase inserted into `ngân hàng` in
+Điều 1 (`aid=441`) and a trailing `Bổ sung` marker in Điều 27 (`aid=467`). Both
+titles were already stored. Removing just those two insertions in a temporary
+copy produced 33 matching bodies in a dry run.
+
+A subsequent run with approximate matching on the populated TXT files for IDs
+`0` through `16` found 25 approximate matches, all agreeing with existing
+`article_title` values. For `id=11`, Điều 1 and Điều 27 matched at 87.5% and
+99.7% similarity, respectively, after 31 exact matches. The heading counts
+still differed for IDs `2` and `15`, which stopped at the count check.
+
+A temporary partial-import diagnostic found three exact matches across five
+corpus records for `id=15`, with four TXT headings, and three exact matches
+across 25 corpus records for `id=39`, with 12 TXT headings. Both examples
+fall below the threshold for a single-ID import with unequal counts.
+
+For `id=59` (`08/2022/TT-NHNN`), the parser initially recognized 26 headings.
+The headings for Điều 6, 7, 13, and 14 used `ê` followed by a combining grave
+accent. Applying NFC before extraction recognized all four and produced 30
+headings and 30 matches in a dry run (29 exact and one approximate). The
+line for Điều 17 has an empty title. Both JSON files contain 30 records for
+this document, with the body shown under Điều 17 in the TXT embedded in
+`aid=1570`, whose formatted article number is `16`.
+
+### External source pilot
+
+On 2026-12-01, the public [Thư Viện Pháp Luật page](https://thuvienphapluat.vn/van-ban/Tien-te-Ngan-hang/Thong-tu-14-2022-TT-NHNN-ma-so-tieu-chuan-ngach-cong-chuc-chuyen-nganh-Ngan-hang-512679.aspx)
+for document `id=0` (`14/2022/TT-NHNN`) exposed the document body and article
+headings in its Nội dung tab. Its [member agreement](https://thuvienphapluat.vn/page/viewcontentleft.aspx?key=20)
+restricts automated and systematic bulk collection. The bulk-source design
+therefore depends on permitted acquisition from that publisher or another
+permitted source.
+
+A one-document dry run used the rendered [official VBPL print view](https://vbpl.moj.gov.vn/binhphuoc/Pages/vbpq-print.aspx?ItemID=156738).
+The temporary TXT starts at the document type, joins the two heading lines
+into an uppercase title, and ends before the signature block. It matched
+12 of 12 corpus records, with ten exact body matches and two approximate
+matches (`aid=3` and `aid=6`, similarity 0.999574 and 0.996008). All titles
+and the document name agreed with the existing local annotations. The TXT
+SHA-256 was `d94687610fbb963c608a24173c85f93c768f93ee4413afa8d9acbaf4ed0a4e63`.
+Direct shell download from the VBPL host failed at DNS resolution, so this
+result measures rendered-text alignment for one document.
+
+The proposed acquisition workflow takes `(id, law_id)` from the corpus, uses
+`law_id` for discovery, and checks the exact document identifier and version
+before accepting a source. Check the document number and issue date in the
+source header before trimming it. The derived TXT starts at the document-type
+line after the issue date and keeps the title, preamble, and body through the
+final article, including tables and formulas within articles. Stop at the
+closing distribution or signature block, or at the appendix if it follows
+the last article directly. Keep the accepted URL, retrieval date, source hash,
+and match statuses with any derived title metadata. Apply the existing strict
+heading count and body matching to the extracted text, and flag count
+mismatches and ambiguous mappings for review.
+
+`scripts/crawl_legal_document.py` exports one source at a time. Pass an
+exact corpus `id` and either `--url` for a full-text HTML page that allows
+automated access or `--html` for a saved UTF-8 HTML copy. The parser requires
+a visible document number, date, type and title, preamble, article heading,
+and closing block. It writes `data/laws/<id>.txt` and prints the source hash,
+read time, issue date, and heading count. An existing output file is kept.
+
+```bash
+python scripts/crawl_legal_document.py 0 --url 'https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=156738'
+python scripts/fill_article_titles.py 0 --source-dir data/laws --dry-run
+```
+
+The VBPL URL returned HTTP 403 to a direct shell request in the development
+environment on 2026-12-02. The `--html` path was exercised using an HTML
+fixture wrapping the rendered official text from the earlier pilot. The
+export passed the downstream count check and reproduced ten exact and two
+approximate matches for `id=0`.
+
+### Batch export from a published VBPL snapshot
+
+The batch command reads the `metadata` and `content` Parquet files from
+Thịnh Ngô's [Vietnamese Legal Documents snapshot](https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents)
+(CC BY 4.0), pinned to `8977887f17be2defae4c5171d55562e1cde7d695`.
+Place `metadata.parquet` and `content.parquet` from that revision's `data/`
+directory in `data/cache/vbpl/`. The measured file hashes are
+`d7278e8b911a3a37bde871e24f4061f5beed651bb5f4ee177e2504f0633903fa`
+and `69c5b99c7e22bd14075ebc60e8d216e9eb35c4f1ab28bfc4c0bc38a87de45aab`,
+respectively.
+
+```bash
+python scripts/crawl_legal_documents.py --start-id 101
+```
+
+The default end ID is `2156`. The command joins the corpus `law_id` with
+the snapshot's `so_ky_hieu` after NFC, case and whitespace normalization, then
+joins the chosen source ID to its HTML. It ignores translation records. For
+multiple candidates, identical trimmed texts count as one version. A distinct
+version is selected when it alone matches every corpus body exactly and has
+the same heading count. Other unresolved versions are reported as ambiguous.
+Some snapshot rows already start at the document type and end at the final
+article. These rows use the matched snapshot metadata to establish identity.
+A visible document number that differs from the joined metadata causes the
+source to be rejected.
+
+The batch writes `data/laws/<id>.txt` and `data/stats/vbpl-report.json`.
+The report distinguishes complete exact matches, complete matches with
+approximate alignment, heading-count mismatches, incomplete body matches,
+and unavailable or ambiguous sources. It records the snapshot ID, issue date,
+and source-text hash for each exported document, along with the corpus hash
+for the full run. The existing heading-count check
+and body matching determine alignment status. TXT files are published
+atomically and prior outputs are checked for equality. The formatted corpus
+and manually collected files under `data/laws/` are preserved.
+
+The first measured run over `id=101..2156` on 2026-12-02 found 2,055
+nonempty corpus documents and wrote 1,629 TXT files. Of those exports, 408
+matched all corpus articles exactly, another 627 matched all with the existing
+approximate pass, 406 had unresolved body matches, and 188 had unequal
+heading counts. The remaining records comprise 217 missing document numbers,
+140 unusable sources, 69 ambiguous sources, and one empty corpus document.
+
+The optional `--include-archive` retries documents for which the current
+snapshot could not supply a usable, unambiguous text. It uses `legacy/metadata.parquet`
+and `legacy/content.parquet` from the same release revision, saved locally as
+`data/cache/vbpl/legacy-metadata.parquet` and `data/cache/vbpl/legacy-content.parquet`.
+Their measured SHA-256 hashes are
+`ca43df8977e66e029b8106163e00f3567376ee5cd4ad19ad0e6e048de48c95f5`
+and `04c6db20f8d8e416e298b09f246b7ce947f85547038a0948835615e4ef8753c0`,
+respectively.
+
+```bash
+python scripts/crawl_legal_documents.py --start-id 101 --include-archive
+```
+
+The report identifies exports from `legacy_content` and keeps an audit of failed
+archive attempts. The measured run with the archive on 2026-12-02 exported
+281 additional texts, for 1,910 TXT files across the same 2,056 documents.
+Of these, 548 matched every article exactly and 655 matched every article with
+the approximate pass. Another 226 had unequal heading counts and 481 had
+unresolved body matches. There were 145 nonempty documents without an export
+(73 missing from the current metadata, 41 ambiguous in the current snapshot,
+and 31 with unusable current sources, all with unsuccessful archive attempts)
+and one empty document.
+
+The raw corpus labels `id=639` as `/2024/QH15`. Its 135 records map in order
+to the [28 May 2023 draft Law on Social Insurance](https://cdn.thuvienphapluat.vn/uploads/tintuc/2023/06/01/03%20D%E1%BB%B1%20th%E1%BA%A3o%20Lu%E1%BA%ADt%20BHXH%20%28s%E1%BB%ADa%20%C4%91%E1%BB%95i%29.docx).
+After NFC normalization, case folding, and removal of non-alphanumeric
+characters, 133 paired article bodies match exactly. The remaining two
+(`aid=17709`, `aid=17720`) differ by three characters in total. The draft puts
+transitional provisions in Article 133 and the proposed effective date of
+1 January 2025 in Article 135. The 1 March 2023 draft published on the
+government portal has 133 articles and uses an 80-year age threshold for
+social retirement benefits, compared with 75 in the matched May draft.
+See the [March draft](https://xaydungchinhsach.chinhphu.vn/toan-van-du-thao-luat-bao-hiem-xa-hoi-sua-doi-119230317095523224.htm).
+The extracted May draft is in `data/laws/639.txt`, with the source hashes
+and article matches in `data/stats/metadata_verification.json`.
+Both derived exports identify this revision with the local key
+`DT-LUAT-BHXH-2023-05-28`. The raw key is `/2024/QH15`, reflecting a blank
+number field in the draft. The mapping keeps all 135 article IDs and the
+document ID. Ground-truth labels continue to resolve by `aid`. This local
+key identifies a draft revision and carries no official document number.
+The measured check found one training query that references the draft and
+confirmed that all 2,505 distinct training reference IDs still resolve.
+
 ### Internal article structure
 
 The raw schema is structured only to `document -> article`. Each
-`content_Article` is a flat string containing the complete article body; when
+`content_Article` is a flat string containing the supplied article text. When
 present, numbered clauses (Khoản) and lettered points (Điểm) remain embedded in
 that string rather than appearing as nested fields. The article's own heading or
 number is generally not included as a separate field, while occurrences such as
 `Điều 11` inside the text usually denote cross-references.
+
+A local comparison on 2026-12-01 found that `aid=1100` of `123/2021/NĐ-CP`
+has identical 23,344-character bodies in the raw and formatted JSON files.
+Its position-derived `article_number` is `14`. In `data/laws/39.txt`, the
+record starts within the quoted Điều 57 in item 26 of the decree's Điều 1 and
+ends at the introduction to item 35, before the decree's Điều 2. This is a
+verified case of a corpus record containing a fragment of a top-level article.
 
 A reproducible spot check on 2026-09-28 sampled 20 article IDs with Python
 `random.Random(42)`: 16 contained heuristic numbered-clause markers and 9
@@ -656,7 +1442,7 @@ version, linked from `docs/competition_review.md`.
 
 ## Verified presentation example (2026-11-05)
 
-A direct read of local `data/train.parquet` confirmed query `qid=730`,
+A direct read of local `data/dataset/parquet/train.parquet` confirmed query `qid=730`,
 “Viên chức có được tạm hoãn nghĩa vụ quân sự không?”, with relevance labels
 `[55075, 4993]`. The local corpus maps aid 55075 to law_id `78/2015/QH13`
 and aid 4993 to `48/2019/QH14`. This verifies dataset labels/identifier mappings,
