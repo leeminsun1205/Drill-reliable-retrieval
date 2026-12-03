@@ -1,8 +1,10 @@
+import math
 import unittest
 
 from drill_ir.evaluation import (
     evaluate_fixed_cutoffs,
     evaluate_predictions,
+    evaluate_rankings,
     evaluate_oracle_prefix,
     macro_recall_at_k,
     select_by_score_gap,
@@ -12,6 +14,16 @@ from drill_ir.evaluation import (
 
 
 class DrillMetricsTest(unittest.TestCase):
+    def test_ranking_diagnostics_with_duplicates_short_and_missing_rankings(self) -> None:
+        macro, rows = evaluate_rankings({1: [10, 30], 2: [40]}, {1: [20, 20, 30]}, [1, 3])
+        self.assertEqual(rows[1][1], {"precision": 0, "recall": 0, "hit_rate": 0, "mrr": 0, "ndcg": 0})
+        self.assertAlmostEqual(rows[1][3]["ndcg"], 1 / (1 + math.log2(3)))
+        self.assertEqual(rows[1][3]["precision"], 1 / 3)
+        self.assertEqual(macro[3]["mrr"], 0.25)
+        self.assertEqual(macro[3]["hit_rate"], 0.5)
+        self.assertEqual(macro[3]["recall"], 0.25)
+        self.assertEqual(rows[2][3]["ndcg"], 0.0)
+
     def test_fixed_cutoffs_reuse_one_ranking(self) -> None:
         results = evaluate_fixed_cutoffs(
             gold={1: [10, 30], 2: [40]},

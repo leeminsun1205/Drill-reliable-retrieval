@@ -51,7 +51,81 @@ Open `http://127.0.0.1:8501`. For frontend development, run
 port 8501. Do not use multiple Uvicorn workers: each would load its own models.
 `DRILL_WEB_DIST` optionally selects the built frontend directory; the default
 `demo/web/dist` is relative to the server working directory (repository root).
-The retrieval adapter retains its existing Kaggle working/cache paths.
+The retrieval adapter defaults to the existing Kaggle paths. Set
+`DRILL_INPUT_ROOT` and `DRILL_WORK_ROOT` before startup to use other locations.
+
+## Docker
+
+From the repository root, start the packaging smoke test.
+
+```bash
+docker compose up --build smoke
+```
+
+Open `http://127.0.0.1:8501` and submit any question to see simulated evidence
+and a streamed answer. The smoke service uses CPU and simulated providers.
+The FastAPI process serves the built React files.
+
+For real inference, put the saved artifacts in one host directory. The
+following layout works with the default artifact discovery.
+
+```text
+artifacts/demo/
+  checkpoint-1234/
+  vietlegal-harrier/
+  multilingual-e5-large/
+  VnCoreNLP/
+    VnCoreNLP-1.2.jar
+    models/
+  <pool-50 checkpoint-1234 complete-results archive>.tar.gz
+```
+
+Set `OPENAI_API_KEY` and `OPENAI_MODEL` in the shell or local `.env` file.
+Set `OPENAI_BASE_URL` when using another OpenAI-compatible endpoint. The
+CPU and GPU services are separate Compose targets.
+
+```bash
+docker compose up --build inference       # http://127.0.0.1:8502
+docker compose up --build inference-gpu   # http://127.0.0.1:8503
+```
+
+`DRILL_INPUTS_DIR` selects the host artifact directory. `DRILL_CORPUS_FILE`
+selects the host corpus file and defaults to
+`./data/dataset/parquet/legal-corpus.parquet`. Both mounts are read-only.
+The optional `DRILL_CHECKPOINT_PATH`, `DRILL_HARRIER_PATH`, `DRILL_E5_PATH`,
+`DRILL_COMPLETE_RESULTS_ARCHIVE` and `DRILL_VNCORENLP_JAR` overrides take
+container paths under `/inputs`. Make the files readable by container user
+10001. For reproduction, select the corpus matching the saved run and any
+attached retrieval caches.
+
+To serve the historical retrieval corpus with enriched source labels, put
+`citation-corpus.parquet` under the host artifact directory and set
+`DRILL_CITATION_CORPUS_PATH=/inputs/citation-corpus.parquet`. The provider and
+source panel receive corpus `law_name`, `article_number` and `article_title`
+after final evidence selection. Missing fields stay blank. The selected body
+is read from the retrieval corpus. Both input files must have the same
+ordered document/article IDs. [Latency profiling](../../docs/execution.md#replay-the-selected-baseline-and-profile-chat)
+
+Each inference service uses one worker and a writable named volume at
+`/work` for extracted artifacts, retrieval caches and the Hugging Face
+cache. CPU uses the PyTorch CPU wheel. GPU uses a CUDA 12.8 wheel and needs
+Compose 2.30 or later and a compatible host NVIDIA driver and NVIDIA
+Container Toolkit. Set `DRILL_CUDA_TORCH_INDEX_URL` to select another
+supported CUDA wheel index. See [Compose GPU configuration](https://docs.docker.com/reference/compose-file/services/#gpus),
+[PyTorch wheel indexes](https://pytorch.org/get-started/previous-versions/#v2110),
+and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+
+`GET /api/health` reports readiness after model and index loading. The first
+inference startup may download tokenizer files and build missing caches.
+`DRILL_SMOKE_PORT`, `DRILL_INFERENCE_PORT` and `DRILL_GPU_PORT` override the
+loopback ports.
+
+Local Docker validation served the built page and JavaScript, returned a
+ready health response, and streamed evidence before the answer. The CPU
+image built and passed an import and mount check with PyTorch CPU, Java 17,
+the corpus and results archive mounted read-only, a writable `/work`,
+and UID 10001. End-to-end inference and GPU execution require validation
+with the saved model directories, checkpoint and VnCoreNLP assets.
 
 ## API and retained behavior
 

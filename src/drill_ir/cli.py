@@ -10,6 +10,7 @@ from drill_ir.data import (
     resolve_train_path,
     validate_dataset,
 )
+from drill_ir.data.manifest import validate_manifest
 from drill_ir.experiment import (
     apply_config_overrides,
     load_config,
@@ -37,13 +38,40 @@ def validate_main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--corpus", type=Path)
     parser.add_argument("--queries", type=Path)
+    parser.add_argument("--manifest", type=Path, help="Verify a pinned DRiLL dataset snapshot")
+    parser.add_argument("--corpus-json", type=Path, help="Override the enriched JSON path in the manifest")
+    parser.add_argument("--raw-corpus", type=Path, help="Override the original benchmark corpus path")
+    parser.add_argument("--split-dev-qids", type=Path, help="Override the persisted development IDs with a JSON file")
     args = parser.parse_args()
-    corpus_path = resolve_corpus_path(args.corpus)
-    query_path = resolve_train_path(args.queries)
-    print(f"corpus_path={corpus_path}")
-    print(f"query_path={query_path}")
-    report = validate_dataset(corpus_path, query_path)
-    print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    try:
+        if args.manifest:
+            overrides = {
+                role: value for role, value in {
+                    "enriched_parquet": args.corpus,
+                    "train_queries": args.queries,
+                    "enriched_json": args.corpus_json,
+                    "raw_corpus": args.raw_corpus,
+                    "dev_split": args.split_dev_qids,
+                }.items() if value is not None
+            }
+            result = validate_manifest(args.manifest, overrides=overrides)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            if result["status"] != "passed":
+                raise SystemExit(1)
+            return
+
+        if args.corpus_json or args.raw_corpus or args.split_dev_qids:
+            parser.error("--corpus-json, --raw-corpus and --split-dev-qids require --manifest")
+        corpus_path = args.corpus or resolve_corpus_path()
+        query_path = args.queries or resolve_train_path()
+        report = validate_dataset(corpus_path, query_path)
+        print(f"corpus_path={corpus_path}")
+        print(f"query_path={query_path}")
+        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+        if not report.valid:
+            raise SystemExit(1)
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f"Validation failed: {error}\n")
 
 
 def run_main() -> None:

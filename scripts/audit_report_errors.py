@@ -14,8 +14,8 @@ import sklearn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from drill_ir.analysis.error_audit import audit_gold_flow, replay_saved_ensemble
-from drill_ir.data import load_queries
-from drill_ir.evaluation import evaluate_predictions
+from drill_ir.data import iter_articles, load_queries
+from drill_ir.evaluation import RANKING_CONVENTION, evaluate_predictions, evaluate_rankings
 
 
 def main():
@@ -23,6 +23,9 @@ def main():
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--queries", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--corpus", type=Path, help="Check saved article IDs against a local corpus")
+    parser.add_argument("--cutoffs", type=int, nargs="+", default=[1, 2, 5, 10, 20, 50])
+    parser.add_argument("--exclude-dev-qid", type=int, action="append", default=[])
     args = parser.parse_args()
     start = time.perf_counter()
     with tarfile.open(args.archive) as archive:
@@ -53,12 +56,47 @@ def main():
         pool = {int(row["qid"]): [int(c["aid"]) for c in row["chunks"]] for row in pool_rows}
         rerank = {int(row["qid"]): row["retrieved_aids"] for row in read(dev_prefix + "/predictions.jsonl", True)}
         summary, rows = audit_gold_flow(gold, pool, rerank, {qid: value[0] for qid, value in rankings.items()}, selected)
+        first_stage = {int(row["qid"]): row["retrieved_aids"] for row in read(dev_prefix + "/first_stage_predictions.jsonl", True)}
+        stage_rankings = {
+            "first_stage": first_stage, "chunk_pool": pool, "reranker": rerank,
+            "lightgbm_oof": {qid: value[0] for qid, value in rankings.items()},
+        }
+        summary["ranking_convention"] = RANKING_CONVENTION
+        summary["ranking_metrics"] = {}
+        for stage, ranking in stage_rankings.items():
+            if set(ranking) != dev_qids:
+                raise ValueError(f"{stage} is missing persisted development qids")
+            macro, per_query = evaluate_rankings(gold, ranking, args.cutoffs)
+            summary["ranking_metrics"][stage] = macro
+            for row in rows:
+                row.setdefault("ranking_metrics", {})[stage] = per_query[row["qid"]]
+
+        if args.corpus:
+            corpus_aids = [article.aid for article in iter_articles(args.corpus, include_blank=True)]
+            corpus_id_set = set(corpus_aids)
+            saved_aids = {aid for ranking in stage_rankings.values() for aids in ranking.values() for aid in aids}
+            if len(corpus_id_set) != len(corpus_aids) or not saved_aids <= corpus_id_set:
+                raise ValueError("Corpus has duplicate IDs or fails to resolve saved ranking IDs")
+            summary["corpus_id_check"] = {
+                "sha256": hashlib.sha256(args.corpus.read_bytes()).hexdigest(),
+                "ranked_aids_resolved": len(saved_aids),
+            }
+
+        excluded = set(args.exclude_dev_qid)
+        if excluded:
+            if not excluded < dev_qids:
+                raise ValueError("Sensitivity exclusions must be a proper subset of development qids")
+            filtered = {qid: gold[qid] for qid in gold if qid not in excluded}
+            score = evaluate_predictions(filtered, {qid: selected[qid] for qid in filtered})
+            summary["sensitivity"] = {"excluded_qids": sorted(excluded), "final_metrics": score.to_dict()}
         summary["source"] = {
             "archive": str(args.archive),
             "archive_sha256": hashlib.sha256(args.archive.read_bytes()).hexdigest(),
             "train_sha256": expected_hashes["train.parquet"],
             "checkpoint": read("checkpoint_provenance.json")["checkpoint_manifest"],
             "seed": provenance["config"]["seed"],
+            "config_sha256": hashlib.sha256(archive.extractfile(dev_prefix + "/config.yaml").read()).hexdigest(),
+            "dev_split_sha256": hashlib.sha256(archive.extractfile(dev_prefix + "/split_dev_qids.json").read()).hexdigest(),
             "policy": "multiclass_ridge_ensemble",
             "reconstruction": "five outer-fold linear heads using archived inner-selected weights; fold and aggregate metrics verified to 1e-12",
             "python": sys.version.split()[0],

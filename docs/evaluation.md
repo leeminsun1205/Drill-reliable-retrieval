@@ -264,3 +264,131 @@ precisely.
 
 Do not document metric values as measured results unless an executed experiment
 artifact supports them.
+
+## Legal RAG audit of the development split
+
+On 2026-12-03, a local audit grouped all 2,190 labeled questions by the key
+`" ".join(unicodedata.normalize("NFC", question).casefold().split())`.
+It joined the grouped IDs to `split_dev_qids.json` in the checkpoint-1234
+complete-results archive described above. The member is under
+`dev_run/fixed_token_window_refoff_r3_retuned_new_epoch1_ckpt1234/` and has
+SHA-256 `32d08a722c8d02f7dde1432fcd832562187eecc73e1ed4f80c2f1d66bc838ffa`,
+matching the 438-query split recorded in the dataset documentation. One pair
+shared a key across the partition. Training `qid=9611` and development
+`qid=15952` both have gold `[5614]`.
+
+Use the persisted split for historical reproduction. A sensitivity view
+excludes `qid=15952` from the saved dev predictions and scores the remaining
+437 queries. If a future split is needed, group related queries before
+assigning them and version both the split and the normalization rule.
+[Dataset and split](dataset.md#persisted-traindevelopment-partition-statistics)
+
+The Phase 1 manifest validator verifies the archived split member and emits
+the overlap groups and `checks.dev_split.sensitivity_excluded_dev_qids` from
+the pinned train queries. Use that list for the parallel sensitivity view and
+report it beside the full 438-query score. The validator leaves split files
+untouched and performs no scoring. [Manifest validation](execution.md#validate-a-pinned-dataset-snapshot)
+
+## Phase 2 baseline replay
+
+The 2026-12-03 replay used the pinned archive and its 438-query split. It
+reconstructed the archived nested-OOF policy from saved rankings, checked
+candidate-set parity between the chunk pool, cross-encoder and LightGBM,
+and resolved all 27,246 unique ranked `aid` values in the current enriched
+corpus. This checks identifier availability for evidence. The archived ranks
+come from the historical corpus. Live model inference on the enriched corpus
+requires the matching model/index artifacts.
+[Replay command](execution.md#replay-the-selected-baseline-and-profile-chat)
+
+| Measured replay, K=5 | Precision@5 | Recall@5 | Hit Rate@5 | MRR@5 | nDCG@5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WRRF first-stage article ranking | 0.18219 | 0.74774 | 0.84703 | 0.66290 | 0.64578 |
+| Cross-encoder reranking | 0.19361 | 0.77959 | 0.86986 | 0.73661 | 0.70920 |
+| LightGBM OOF ranking | 0.19909 | 0.80128 | 0.89041 | 0.75746 | 0.72992 |
+
+The replayed final-set F2 was **0.69101650** on 438 queries. Scoring the same
+decisions without the flagged dev query produced **0.69028642** on 437
+queries. The sensitivity comparison changes the scoring subset only.
+Detailed results are in `results/phase2_baseline_replay/summary.json` and
+`per_query.jsonl`, with archive, config, split and checkpoint provenance.
+
+## RAG evaluation design
+
+This is the planned evaluation protocol for Phases 2–4. Retrieval relevance
+judgments come from `relevant_laws`. They identify benchmark evidence.
+The audited local files contain no verified reference answers. RAG outcomes
+will be measured separately from the official DRiLL retrieval score.
+[Roadmap](ROADMAP.md) · [Evidence contract](ARCHITECTURE.md#thiết-kế-đích)
+
+### Retrieval evaluation
+
+The experiment runner saves Hit Rate@K, MRR@K and binary nDCG@K alongside
+Precision@K and Recall@K in `ranking_metrics.json` and
+`ranking_metrics_per_query.jsonl`. It uses the same configured output cutoffs
+as the existing fixed-k report. The diagnostic ranking keeps the first
+occurrence of each `aid` before applying a cutoff. The artifact records this
+convention. Official macro P/R/F2 uses the existing final-set evaluation.
+For the new fixed-cutoff precision diagnostic, divide by `K`, with unfilled
+positions counted as misses. Report the existing final-set precision
+separately. Hit Rate is 1 if any top-K item is relevant. Reciprocal rank uses
+the first gold rank in the top K or zero. nDCG divides binary DCG at K by
+ideal DCG, both with `log2(rank + 1)` discount. Macro-average per query.
+Missing rankings contribute zero, and unknown query IDs or absent gold on the
+labeled split are validation errors. Verify the diagnostics with hand-computed
+examples, including short rankings, duplicates and empty predictions.
+
+Record stage and rank cutoffs. Compare rerankers on the same first-stage
+candidates. Save per-query ranks, scores, gold hits/misses and aggregate
+metrics. Use the same split, data version and comparable run conditions when
+measuring one change. Tune on train/dev and preserve the held-out benchmark.
+
+### Comparison modes
+
+| Mode | Evidence selection |
+| --- | --- |
+| Oracle | Resolve gold `aid` values from the pinned corpus and apply the context budget. Report any gold article lost during packing. |
+| Standard | Select evidence from the first-stage ranking. |
+| Reranked | Rerank the same first-stage pool, then select evidence. |
+
+Fix the queries, generator, output settings, prompt, and context and output
+budgets across modes. Use deterministic selections and record any provider
+settings that differ. Standard and Reranked modes access gold only during
+scoring. Treat Oracle as a diagnostic of downstream stages given gold input;
+the result also depends on corpus quality, packing and generation.
+
+### Scoring families
+
+| Family | Inputs and metrics |
+| --- | --- |
+| Reference-free | Question, response, and context actually sent. Measure faithfulness, answer relevancy, context relevance, context precision without reference and response groundedness. Evaluate RAGAS coverage for these metrics and record scorer versions. |
+| Gold evidence-based | Retrieve the gold articles for the query from the pinned corpus. Judge evidence-supported correctness, completeness, contradiction, unsupported claims and instruction following. Score citation validity using the cited span and sent context. Record evidence availability and truncation for both paths. |
+| Reference-answer-based | Accept an optional verified expert answer with provenance. Measure answer correctness, factual correctness, semantic similarity and completeness when available. Report the evaluated subset and denominator. |
+
+Run deterministic checks for citation membership, source span and quote
+agreement first. Check numbers, units and dates against the cited context
+where the comparison is unambiguous. Send claim-level cases that require
+interpretation to a judge with a versioned rubric. The judge returns each
+claim's `supported`, `contradicted` or `insufficient` verdict, its evidence
+`aid` and span, and a short rationale. Check structured output and report
+scorer errors and coverage separately. Pilot human review on a small,
+stratified sample, targeting 30–50 cases as a proposed starting size. Include
+abstentions and failures, measure agreement and inspect false positives before
+using judge scores to compare systems. Consider NLI when it can reduce a
+measured error or cost on this reviewed sample.
+
+### Artifacts and failure analysis
+
+Save one record per query/mode with `qid`, query and history, ranked `aid`
+values, `gold_aids`, exact packed evidence and spans, answer, citations,
+status, and metrics including usage and timing when available. Record the
+corpus/split hashes, model and tokenizer IDs, code revision, prompt/rubric
+version, seed where supported, environment, and run configuration. Store
+artifacts locally with access controls appropriate to the query content.
+
+Assign the first observed evidence loss to retrieval, reranking or context
+construction. Track missing corpus evidence and generation errors separately.
+Use additional tags for invalid citations, claims absent from evidence,
+claims contradicting evidence and numerical inconsistency. Report per-query
+outcomes, metric denominators, judge failures, coverage and stage counters.
+For each comparison, publish the manifest, run log, retrieval/RAG scores and
+failure analysis with reviewed examples.

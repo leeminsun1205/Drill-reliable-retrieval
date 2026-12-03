@@ -5,6 +5,8 @@
 ```text
 data/
   dataset/
+    raw/
+      legal-corpus.parquet  # original benchmark when available locally
     json/
       legal-corpus.json
       public_test.json
@@ -16,6 +18,7 @@ data/
     <id>.txt
   stats/
     corpus_stats.json
+    dataset_validation_v1.json
     article_metadata_audit.json
     article_metadata_audit.tsv
     article_number_review.tsv
@@ -36,10 +39,11 @@ from the repository root to regenerate and verify the Parquet file.
 python scripts/export_corpus_parquet.py
 ```
 
-The exporter checks document and article ID order against the existing
-destination and verifies full row equality with JSON before replacing it.
-Both formats store `law_name` at the document level and `article_number`
-and `article_title` in each `content` item. The latter two fields are strings.
+The exporter checks document and article ID order against an existing enriched
+destination and verifies full row equality with JSON before replacing it. For
+an initial export, use a new path outside `data/dataset/raw/`. Both formats
+store `law_name` at the document level and `article_number` and `article_title`
+in each `content` item. The latter two fields are strings.
 
 The measured enriched corpus contains 2,157 named documents and 59,636 unique
 article IDs, with 59,627 nonblank bodies, 59,355 nonblank numbers, and
@@ -69,6 +73,75 @@ JSON against the consolidated TXT directory. It reports one number difference
 for the previously verified Điều 72 in `id=829` and two title differences
 against local TXT. The additional title difference in `id=1257` is the
 truncated last letter of “Khiếu nại, tố cáo” in the TXT heading.
+
+## Legal RAG data audit and versioning
+
+The 2026-12-03 read-only audit verified decoded equality between the local
+enriched JSON and Parquet. Both contain 59,636 unique `aid` values and 59,627
+nonblank bodies. `id=2147` has an empty article list. There are 281 blank
+article numbers and 838 blank article titles. All 2,505 distinct gold aids in
+the labeled queries resolve to nonblank bodies and article numbers. Seven of
+these gold aids have blank titles. The 53 documents without local TXT sources
+are tracked in the source inventory. `data/stats/verification_pending.tsv`
+lists 47 documents for source/body/coverage/metadata review, including 18 aids
+with open metadata review in 17 documents.
+
+The same audit found 227 duplicate-body groups covering 590 nonblank articles
+after NFC and whitespace collapse, and 87 repeated-number groups covering 482
+records when grouping by document ID and stripped, nonblank article number.
+There were 264 bodies containing a literal `\s`. Group membership is a review
+signal. Preserve each `aid`, inspect the matching source and record decisions
+about genuine duplicates, amendment fragments, merged articles and formatting
+artifacts individually.
+
+| Local input measured on 2026-12-03 | SHA-256 |
+| --- | --- |
+| `data/dataset/json/legal-corpus.json` | `ef4b1360a9e884fad1337a581cdff2aa19b819eb02b0d4281397cdd6b5536939` |
+| `data/dataset/parquet/legal-corpus.parquet` | `86020c732784d3f65085230a7279263afc5cb5dff9832ef35ddfc6ad456b6ce0` |
+| `data/dataset/parquet/train.parquet` | `eda60aa24d6237e86052cb0150540bd8b46771d0dce080589936ac4256f9ff0e` |
+
+The [Phase 1 manifest](../configs/data/drill_v1.json) pins raw and enriched
+paths, schema versions, SHA-256 digests and lineage. It references the
+existing source inventory, restoration and metadata review reports so their
+article-level findings can be reused. Manifest paths are resolved from the
+repository root. Run the read-only validation there.
+
+```bash
+python scripts/validate_data.py --manifest configs/data/drill_v1.json
+```
+
+The report verifies the file hashes, nested row schemas, unique document and
+article IDs, query ID separation, nonblank gold bodies, and decoded JSON/Parquet
+equality. The ordered identity digest is SHA-256 of compact JSON containing
+`[[doc_id, [aid, ...]], ...]` in corpus order, including empty documents.
+With the verified raw file available, validation also compares this mapping
+directly between raw and enriched. A new release should publish a separate
+manifest with the new file hashes, lineage and any verified data changes.
+
+The manifest run on the current local snapshot passed for 2,157 documents,
+59,636 articles and 2,190 labeled queries. It also validated 312 public and
+627 private queries, with no duplicate IDs across files. There were no
+missing or blank gold articles. The three rows containing repeated gold IDs
+remain supported by the existing stable deduplication in the loader. The
+official raw file was unavailable locally, so the run checked the enriched
+ID digest against the pinned snapshot and recorded `raw_ordered_id_match`
+as `null`. Save reports to `data/stats/dataset_validation_v1.json` for local
+inspection. Index-to-article checks are part of validating the retrieval
+artifact against this manifest in Phase 2. [Execution](execution.md#validate-a-pinned-dataset-snapshot)
+
+### Citation metadata policy
+
+| Evidence condition | Metadata usable for display |
+| --- | --- |
+| An article is matched to the source text and the revision is established | Show its verified article number and title where present, with the source URL and revision/date when verified. |
+| The article remains in the verification queue, has conflicting headings, or has only corpus metadata | Cite the stable `aid` and available corpus identifier. Leave uncertain fields empty or explicitly marked unverified. |
+| Only the corpus body is available | Treat it as benchmark evidence. Claims about the official text or current effective status require source evidence. |
+| The source is a known draft | Display the draft status and date when verified. `id=639` is one documented case. |
+
+Verify issuance and effective status separately from title/body matching.
+Serving-time filtering for draft or unresolved sources belongs in serving
+configuration and evaluation. Benchmark eligibility follows the official
+IDs. [Source verification history](dataset.md#raw-legal-corpus)
 
 ## Persisted train/development partition statistics
 

@@ -2,8 +2,10 @@
 
 from .metrics import (
     DrillMetrics,
+    RANKING_CONVENTION,
     evaluate_fixed_cutoffs,
     evaluate_predictions,
+    evaluate_rankings,
     evaluate_oracle_prefix,
     select_by_score_gap,
     tune_score_gap,
@@ -13,8 +15,10 @@ from .metrics import (
 
 __all__ = [
     "DrillMetrics",
+    "RANKING_CONVENTION",
     "evaluate_fixed_cutoffs",
     "evaluate_predictions",
+    "evaluate_rankings",
     "evaluate_oracle_prefix",
     "select_by_score_gap",
     "tune_score_gap",

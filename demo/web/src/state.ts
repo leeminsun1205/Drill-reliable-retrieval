@@ -1,4 +1,4 @@
-export type Evidence = { aid: string; text: string; law_id: string; title: string; score: number | null };
+export type Evidence = { aid: string; text: string; law_id: string; title: string; score: number | null; law_name?: string; article_number?: string; article_title?: string; is_draft?: boolean };
 export type Turn = { id: string; question: string; answer: string; evidence: Evidence[]; suggestions: string[]; status: string; stage: string; error: string; warning: string; complete: boolean; elapsed: number; started: number };
 export type Conversation = { id: string; title: string; turns: Turn[]; updated: number };
 export const STORAGE_KEY = 'drill-legal-conversations-v1';
@@ -24,9 +24,18 @@ export function loadConversations(raw: string | null): Conversation[] {
           complete: Boolean(t.complete), elapsed: Number(t.elapsed) || 0, warning: t.warning || '' })) }));
   } catch { return []; }
 }
+export function articleHeading(evidence: Evidence): string {
+  const title = evidence.article_title || evidence.title;
+  const number = evidence.article_number ? `Điều ${evidence.article_number}` : '';
+  return [number, title].filter(Boolean).join('. ');
+}
+
 export function exportMarkdown(conversation: Conversation): string {
   return `# ${conversation.title}\n\n` + conversation.turns.map(t => `## Bạn\n\n${t.question}\n\n## Trả lời\n\n${t.answer}${t.error ? `\n\nLỗi: ${t.error}` : ''}`
-    + (t.evidence.length ? '\n\n### Văn bản nguồn\n\n' + t.evidence.map(e => `#### aid=${e.aid}${e.law_id ? ` · ${e.law_id}` : ''}\n\n${e.text}`).join('\n\n') : '')).join('\n\n---\n\n');
+    + (t.evidence.length ? '\n\n### Văn bản nguồn\n\n' + t.evidence.map(e => [
+      `#### aid=${e.aid}${e.law_id ? ` · ${e.law_id}` : ''}`,
+      e.law_name, e.is_draft ? 'Dự thảo' : '', articleHeading(e), e.text,
+    ].filter(Boolean).join('\n\n')).join('\n\n') : '')).join('\n\n---\n\n');
 }
 export function linkCitations(text: string, evidence: Evidence[]) {
   const aids = new Set(evidence.map(e => e.aid));

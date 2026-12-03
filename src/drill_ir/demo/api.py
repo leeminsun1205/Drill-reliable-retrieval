@@ -8,7 +8,6 @@ import logging
 import os
 from pathlib import Path
 from threading import Lock
-from time import monotonic
 from typing import Callable
 
 import anyio
@@ -24,6 +23,7 @@ from drill_ir.demo.scope import DIRECT_REPLIES, Intent, classify_question
 from drill_ir.demo.memory import HistoryTurn, MAX_HISTORY_TURNS, resolve_question
 
 from drill_ir.demo.interaction import clarify_question, related_questions, error_message
+from drill_ir.demo.timing import ChatTiming
 
 logger = logging.getLogger(__name__)
 
@@ -75,15 +75,17 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
 
     @app.post('/api/chat')
     def chat(payload: ChatRequest):
+        timing = ChatTiming()
         try:
-            intent = Intent(scope_classifier(payload.question, payload.history))
+            with timing.measure('scope'):
+                intent = Intent(scope_classifier(payload.question, payload.history))
         except Exception as error:
             logger.exception('Demo scope classification failed')
             raise HTTPException(503, error_message(error, 'scope')) from None
         if intent in DIRECT_REPLIES:
             events = [
                 {'type': 'delta', 'text': DIRECT_REPLIES[intent]},
-                {'type': 'done'},
+                {'type': 'done', 'kind': 'direct_reply', 'timing': timing.snapshot()},
             ]
             return StreamingResponse(
                 iter(json.dumps(event, ensure_ascii=False) + '\n' for event in events),
@@ -100,22 +102,34 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
         def events():
             def event(event_type, **data):
                 return json.dumps({'type': event_type, **data}, ensure_ascii=False) + '\n'
-            started = monotonic()
+
+            def done(kind):
+                profile = timing.snapshot()
+                return event('done', kind=kind, elapsed_ms=round(profile['total_ms']), timing=profile)
+
             stage = 'context'
             try:
                 if payload.history:
                     yield event('status', message='Đang làm rõ câu hỏi theo hội thoại…')
-                search_question = question_resolver(payload.question, payload.history)
+                with timing.measure('rewrite'):
+                    search_question = question_resolver(payload.question, payload.history)
                 yield event('status', message='Đang kiểm tra tình huống…', stage='understanding')
-                clarification = clarification_checker(search_question, payload.history)
+                with timing.measure('clarification'):
+                    clarification = clarification_checker(search_question, payload.history)
                 if clarification is not None:
                     yield event('delta', text=clarification.question)
                     yield event('suggestions', questions=clarification.options)
-                    yield event('done', kind='clarification', elapsed_ms=round((monotonic() - started) * 1000))
+                    yield done('clarification')
                     return
                 stage = 'retrieval'
                 yield event('status', message='Đang tìm điều luật…', stage='retrieval')
-                evidence = [normalize_evidence(item) for item in app.state.backend.search(search_question)]
+                with timing.measure('retrieval_pipeline'):
+                    profiled_search = getattr(app.state.backend, 'search_with_timings', None)
+                    found = (
+                        profiled_search(search_question, timing) if callable(profiled_search)
+                        else app.state.backend.search(search_question)
+                    )
+                    evidence = [normalize_evidence(item) for item in found]
                 yield event('evidence', evidence=[asdict(item) for item in evidence])
                 stage = 'answer'
                 yield event('status', message='Đang soạn câu trả lời…', stage='answer')
@@ -124,21 +138,25 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
                     from drill_ir.demo.answering import stream_answer
                     stream = stream_answer
                 answer_parts = []
-                for piece in stream(payload.question, evidence, payload.history):
-                    answer_parts.append(piece)
-                    yield event('delta', text=piece)
+                with timing.measure('generation') as generation_started:
+                    for piece in stream(payload.question, evidence, payload.history):
+                        if piece and evidence:
+                            timing.mark_answer_delta(generation_started)
+                        answer_parts.append(piece)
+                        yield event('delta', text=piece)
                 if evidence:
                     yield event('status', message='Đang gợi ý câu hỏi liên quan…', stage='suggestions')
                     try:
-                        suggestions = suggestion_generator(payload.question, ''.join(answer_parts), evidence)
+                        with timing.measure('suggestions'):
+                            suggestions = suggestion_generator(payload.question, ''.join(answer_parts), evidence)
                         yield event('suggestions', questions=suggestions)
                     except Exception:
                         logger.exception('Related question generation failed')
                         yield event('warning', message='Chưa tạo được câu hỏi gợi ý; bạn vẫn có thể hỏi tiếp.')
-                yield event('done', kind='answer', elapsed_ms=round((monotonic() - started) * 1000))
+                yield done('answer' if evidence else 'no_evidence')
             except Exception as error:
                 logger.exception('Demo request failed at %s', stage)
-                yield event('error', message=error_message(error, stage))
+                yield event('error', message=error_message(error, stage), timing=timing.snapshot())
 
         iterator = events()
 

@@ -17,8 +17,10 @@ import yaml
 
 from drill_ir.data import iter_articles, load_queries, validate_dataset
 from drill_ir.evaluation import (
+    RANKING_CONVENTION,
     evaluate_fixed_cutoffs,
     evaluate_predictions,
+    evaluate_rankings,
     macro_recall_at_k,
     tune_score_thresholds,
 )
@@ -246,7 +248,7 @@ def run_experiment(config: dict[str, Any]) -> Path:
     seed = int(config["seed"])
     data = config["data"]
     report = validate_dataset(data["corpus_path"], data["train_path"])
-    if report.duplicate_aids or report.duplicate_qids or report.missing_gold_aids:
+    if not report.valid:
         raise ValueError(f"Fatal dataset validation failure: {report.to_dict()}")
 
     articles = list(iter_articles(data["corpus_path"], include_blank=False))
@@ -428,6 +430,7 @@ def run_experiment(config: dict[str, Any]) -> Path:
             "evaluation.output_k_values cannot exceed the available final ranking depth"
         )
     fixed_cutoff_metrics = evaluate_fixed_cutoffs(gold, final_rankings, output_cutoffs)
+    ranking_macro, ranking_per_query = evaluate_rankings(gold, final_rankings, output_cutoffs)
     threshold_metrics = None
     threshold_config = evaluation_config.get("threshold_sweep", {})
     if reranker is not None and bool(threshold_config.get("enabled", False)):
@@ -465,6 +468,16 @@ def run_experiment(config: dict[str, Any]) -> Path:
             ensure_ascii=False,
             indent=2,
         )
+    with (run_dir / "ranking_metrics.json").open("w", encoding="utf-8") as stream:
+        json.dump({
+            "ranking_convention": RANKING_CONVENTION,
+            "stage": "reranker" if reranker is not None else "first_stage",
+            "queries": len(gold),
+            "results": ranking_macro,
+        }, stream, indent=2)
+    with (run_dir / "ranking_metrics_per_query.jsonl").open("w", encoding="utf-8") as stream:
+        for qid, metrics_at_k in ranking_per_query.items():
+            stream.write(json.dumps({"qid": qid, "metrics_at_k": metrics_at_k}) + "\n")
     if threshold_metrics is not None:
         with (run_dir / "metrics_by_score_threshold.json").open(
             "w", encoding="utf-8"

@@ -1,0 +1,75 @@
+x-inputs-mount: &inputs-mount
+  type: bind
+  source: ${DRILL_INPUTS_DIR:-./artifacts/demo}
+  target: /inputs
+  read_only: true
+  bind:
+    create_host_path: false
+
+x-corpus-mount: &corpus-mount
+  type: bind
+  source: ${DRILL_CORPUS_FILE:-./data/dataset/parquet/legal-corpus.parquet}
+  target: /corpus/legal-corpus.parquet
+  read_only: true
+  bind:
+    create_host_path: false
+
+x-inference: &inference
+  environment:
+    DRILL_RETRIEVER_FACTORY: drill_ir.demo.pipeline_adapter:create_backend
+    DRILL_INPUT_ROOT: /inputs
+    DRILL_WORK_ROOT: /work
+    HF_HOME: /work/huggingface
+    DRILL_CORPUS_PATH: /corpus/legal-corpus.parquet
+    DRILL_CITATION_CORPUS_PATH: ${DRILL_CITATION_CORPUS_PATH:-}
+    DRILL_COMPLETE_RESULTS_ARCHIVE: ${DRILL_COMPLETE_RESULTS_ARCHIVE:-}
+    DRILL_CHECKPOINT_PATH: ${DRILL_CHECKPOINT_PATH:-}
+    DRILL_HARRIER_PATH: ${DRILL_HARRIER_PATH:-}
+    DRILL_E5_PATH: ${DRILL_E5_PATH:-}
+    DRILL_VNCORENLP_JAR: ${DRILL_VNCORENLP_JAR:-/inputs/VnCoreNLP/VnCoreNLP-1.2.jar}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_MODEL: ${OPENAI_MODEL:-}
+    OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+  volumes:
+    - *inputs-mount
+    - *corpus-mount
+    - inference-work:/work
+  healthcheck:
+    start_period: 30m
+
+services:
+  smoke:
+    build:
+      context: .
+      target: smoke
+    ports:
+      - "127.0.0.1:${DRILL_SMOKE_PORT:-8501}:8501"
+
+  inference:
+    <<: *inference
+    profiles: [inference]
+    build:
+      context: .
+      target: inference
+    ports:
+      - "127.0.0.1:${DRILL_INFERENCE_PORT:-8502}:8501"
+
+  inference-gpu:
+    <<: *inference
+    profiles: [gpu]
+    build:
+      context: .
+      target: inference
+      args:
+        TORCH_INDEX_URL: ${DRILL_CUDA_TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu128}
+    gpus: all
+    ports:
+      - "127.0.0.1:${DRILL_GPU_PORT:-8503}:8501"
+    volumes:
+      - *inputs-mount
+      - *corpus-mount
+      - inference-gpu-work:/work
+
+volumes:
+  inference-work:
+  inference-gpu-work:

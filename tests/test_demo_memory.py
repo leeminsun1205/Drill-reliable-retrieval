@@ -62,10 +62,15 @@ def test_answer_receives_recent_context_and_current_evidence(monkeypatch):
     monkeypatch.setenv('OPENAI_API_KEY', 'fake-key')
     monkeypatch.setenv('OPENAI_MODEL', 'configured-model')
     history = [HistoryTurn(question='Xe máy?', answer='Câu trả lời cũ [aid=old]')]
-    result = ''.join(answering.stream_answer('Còn ô tô?', [Evidence(aid='new', text='Bằng chứng mới')], history))
+    evidence = Evidence(
+        aid='new', text='Bằng chứng mới', law_name='DỰ THẢO LUẬT',
+        article_number='1a', article_title='Phạm vi', is_draft=True,
+    )
+    result = ''.join(answering.stream_answer('Còn ô tô?', [evidence], history))
     assert result == 'Trả lời mới'
     messages = calls[0]['messages']
     assert messages[1:3] == history_messages(history)
     assert 'aid=new' in messages[-1]['content']
     assert 'aid=old' not in messages[-1]['content']
     assert 'Lịch sử hội thoại chỉ giúp hiểu ngữ cảnh, không phải căn cứ pháp lý.' in messages[0]['content']
+    assert 'tên văn bản=DỰ THẢO LUẬT | số điều=1a | tên điều=Phạm vi | trạng thái=dự thảo' in messages[-1]['content']

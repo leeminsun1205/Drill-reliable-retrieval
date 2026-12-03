@@ -17,6 +17,10 @@ class Evidence:
     law_id: str = ""
     title: str = ""
     score: float | None = None
+    law_name: str = ""
+    article_number: str = ""
+    article_title: str = ""
+    is_draft: bool = False
 
 
 class RetrievalBackend(Protocol):
@@ -55,13 +59,17 @@ def normalize_evidence(item: Evidence | dict[str, Any]) -> Evidence:
 
     aid = item.get("aid")
     text = item.get("text", item.get("content_Article", item.get("content", "")))
-    if aid is None or not str(text).strip():
+    if aid is None or text is None or not str(text).strip():
         raise ValueError("Evidence must contain an aid and non-empty article text")
     raw_score = item.get("score")
     return Evidence(
         aid=str(aid),
         text=str(text),
-        law_id=str(item.get("law_id", "")),
-        title=str(item.get("title", "")),
+        law_id=str(item.get("law_id") or ""),
+        title=str(item.get("title") or item.get("article_title") or ""),
         score=float(raw_score) if raw_score is not None else None,
+        law_name=str(item.get("law_name") or ""),
+        article_number=str(item.get("article_number") or ""),
+        article_title=str(item.get("article_title") or item.get("title") or ""),
+        is_draft=item.get("is_draft") is True,
     )

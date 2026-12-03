@@ -9,6 +9,11 @@ import pyarrow.parquet as pq
 from .models import Article, Query
 
 
+def ordered_article_ids(documents: list[dict]) -> list[tuple[int, list[int]]]:
+    """Preserve document order, empty documents and article order within a document."""
+    return [(row["id"], [article["aid"] for article in row["content"]]) for row in documents]
+
+
 def iter_articles(path: str | Path, *, include_blank: bool = False) -> Iterator[Article]:
     """Yield flattened articles without mutating the document-level source."""
     parquet = pq.ParquetFile(path)

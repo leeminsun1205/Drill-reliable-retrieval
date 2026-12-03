@@ -23,7 +23,10 @@ class Backend:
 
     def search(self, question):
         self.questions.append(question)
-        return [{'aid': 123, 'content_Article': 'Nguyên văn Điều luật.', 'law_id': 'L1', 'score': 0.5}]
+        return [{
+            'aid': 123, 'content_Article': 'Nguyên văn Điều luật.', 'law_id': 'L1', 'score': 0.5,
+            'law_name': 'Luật mẫu', 'article_number': '1a', 'article_title': 'Phạm vi điều chỉnh',
+        }]
 
 
 def parse(response):
@@ -51,8 +54,14 @@ def test_lifecycle_evidence_stream_and_consecutive_questions(tmp_path):
             assert response.headers['content-type'].startswith('application/x-ndjson')
             events = parse(response)
             assert [e['type'] for e in events] == ['status', 'status', 'evidence', 'status', 'delta', 'delta', 'status', 'suggestions', 'done']
-            assert next(e for e in events if e['type'] == 'evidence')['evidence'][0]['aid'] == '123'
+            source = next(e for e in events if e['type'] == 'evidence')['evidence'][0]
+            assert source['aid'] == '123'
+            assert source['law_name'] == 'Luật mẫu' and source['article_number'] == '1a'
+            assert source['article_title'] == 'Phạm vi điều chỉnh'
             assert ''.join(e['text'] for e in events if e['type'] == 'delta') == 'Căn cứ [aid=123].'
+            timing = events[-1]['timing']
+            assert 0 <= timing['generation_first_delta_ms'] <= timing['first_answer_delta_ms'] <= timing['total_ms']
+            assert {'scope', 'retrieval_pipeline', 'generation', 'suggestions'} <= set(timing['stages_ms'])
         assert loads == [1]
         assert backend.questions == ['Câu một?', 'Câu hai?']
 
@@ -98,7 +107,11 @@ def test_direct_replies_skip_retrieval_and_answer_api(intent, reply):
     with TestClient(create_app(backend_factory=lambda: backend, answer_stream=forbidden,
                               scope_classifier=lambda q, history: intent)) as client:
         events = parse(client.post('/api/chat', json={'question': 'Tin nhắn thử'}))
-        assert events == [{'type': 'delta', 'text': reply}, {'type': 'done'}]
+        assert [event['type'] for event in events] == ['delta', 'done']
+        assert events[0]['text'] == reply
+        assert events[1]['kind'] == 'direct_reply'
+        assert events[1]['timing']['first_answer_delta_ms'] is None
+        assert set(events[1]['timing']['stages_ms']) == {'scope'}
         assert backend.questions == []
 
 

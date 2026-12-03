@@ -44,6 +44,15 @@ The resolver also checks legacy local paths and Kaggle input locations.
 Source and article-metadata commands use the editable JSON corpus and the
 UTF-8 texts in `data/laws/`. See [the local data layout](dataset.md#local-dataset-layout).
 
+The Legal RAG audit on 2026-12-03 observed 22 GiB of host RAM, about 4.4 GiB
+available, and nearly full swap. GPU availability and remote checkpoint access
+were unverified. The Python test run excluding `tests/test_demo_api.py` passed
+284 tests and 14 subtests. The separate API suite exceeded the audit timeout.
+Full-model serving and generator integration were outside that check. Prefer
+fixture tests, saved-artifact replay and CPU smoke for local iteration. Reserve
+Kaggle GPU sessions for measured runs and keep the same repository entry
+points. [Legal RAG roadmap](ROADMAP.md)
+
 Notebook entry points are organized by lifecycle under `notebooks/`:
 `preparation/` builds reusable artifacts, `experiments/` contains controlled
 report experiments, `submission/` contains frozen test inference,
@@ -52,6 +61,105 @@ contains preserved but unselected training paths. Historical notebooks are
 grouped by the same stages under `notebooks/archive/`; transitional notebooks
 remain under `notebooks/temp/`. The authoritative index is
 `notebooks/README.md`.
+
+## Validate a pinned dataset snapshot
+
+Run from the repository root with the enriched JSON/Parquet and query files
+available. The manifest command returns JSON and exits nonzero for an input
+hash, schema or integrity failure. Local raw, review reports and the saved split
+archive are checked when attached. Their individual file statuses distinguish
+verified files from unavailable inputs.
+
+```bash
+python scripts/validate_data.py --manifest configs/data/drill_v1.json
+```
+
+Use `--corpus` and `--queries` for different mount paths of the same enriched
+Parquet and train files. Use `--corpus-json` for the enriched JSON mount,
+`--raw-corpus` for a separate original benchmark file, and `--split-dev-qids`
+for the extracted split JSON when the archive is unavailable. Each explicit
+path is checked against the same pinned hash. The official raw file can also
+be placed in `data/dataset/raw/` or attached at the pinned Kaggle path.
+
+After attaching both enriched formats in a Kaggle notebook, use the same
+script. The train and public/private query paths have pinned Kaggle fallbacks
+in the manifest.
+
+```python
+!python scripts/validate_data.py --manifest configs/data/drill_v1.json \
+  --corpus /kaggle/input/your-enriched-dataset/legal-corpus.parquet \
+  --corpus-json /kaggle/input/your-enriched-dataset/legal-corpus.json
+```
+
+The file-only validation entry point remains available via `--corpus` and
+`--queries` for other corpus/query versions. Use the manifest path for file
+identity, cross-format and split provenance checks. [Dataset versioning](dataset.md#legal-rag-data-audit-and-versioning)
+
+## Replay the selected baseline and profile chat
+
+The checkpoint-1234 complete-results archive contains the selected retrieval
+config, provenance and saved rankings. The replay uses the saved candidate
+sets and query split. It reconstructs the small final-policy heads from saved
+rankings and writes aggregate and per-query diagnostics. Neural model inference
+is a separate run. The corpus check confirms that all ranked IDs resolve in the
+supplied corpus. [Measured replay](evaluation.md#phase-2-baseline-replay)
+
+```bash
+python scripts/audit_report_errors.py \
+  --archive results/pool50_fixed448_refoff_epoch1_ckpt1234_r3_retuned_multiclass_ridge_submission_complete_results.tar.gz \
+  --queries data/dataset/parquet/train.parquet \
+  --corpus data/dataset/parquet/legal-corpus.parquet \
+  --exclude-dev-qid 15952 \
+  --output-dir results/phase2_baseline_replay
+```
+
+For a live run, use the corpus matching the frozen retrieval caches. The demo
+reads citation labels from that corpus by default. For historical retrieval
+on the raw corpus, set `DRILL_CITATION_CORPUS_PATH` to the enriched Parquet and
+`DRILL_CORPUS_PATH` to the original Parquet. The demo validates the ordered
+document/article mapping across both files before joining labels by `aid`.
+Cache fingerprint checks validate the actual indexed text and ID order. The
+archive SHA-256 identifies its extracted artifact directory.
+[Demo setup](../demo/web/README.md)
+
+The chat terminal event includes server `timing` in milliseconds. It records
+scope, rewrite, clarification, retrieval, generation and suggestions. The
+saved-pipeline adapter adds first stage, chunk candidates, rerank, LightGBM
+features/scoring and cardinality stages. The parent retrieval duration includes
+its nested stages. A cold rerank can include lazy model loading. Generation is
+wall time while the response streams and can include client backpressure.
+`first_answer_delta_ms` starts before scope routing. `generation_first_delta_ms`
+starts at the call to generate. These fields time the first text delta. The
+profiler separates answer timing from clarification, no-evidence, direct
+replies and error counts.
+
+```bash
+python scripts/profile_demo.py --url http://127.0.0.1:8501/api/chat \
+  --queries data/dataset/parquet/train.parquet --warmup 2 --limit 20 \
+  --output results/demo_latency.json
+```
+
+For the Kaggle demo running on port 8501 in the same session, run from the
+repository root and adjust mounts as needed.
+
+```python
+!python scripts/profile_demo.py --url http://127.0.0.1:8501/api/chat \
+  --queries /kaggle/input/datasets/lmnhnht125/wedev-vlsp/train.parquet \
+  --warmup 2 --limit 20 --output /kaggle/working/demo_latency.json
+```
+
+The profile sends sequential requests with empty history and stores QIDs,
+outcomes and timings. Each timing has a sample count and P50/P95/P99 for
+measured answer turns. Warm-up requests use separate queries before the
+measured sequence. Provider token timing, TPOT, throughput under concurrent
+demand and GPU utilization are Phase 7 work.
+
+Phase 2 smoke verification used FastAPI with simulated retrieval and generation
+to check the profiler output. The real checkpoint and model weights were
+unavailable in the local workspace, so there is no live model latency result
+for this phase. The Python suite passed 308 tests and 14 subtests with a
+test-only periodic event-loop wakeup for the local sandbox. The frontend tests
+and production build also passed.
 
 ## Kaggle setup
 
@@ -85,6 +193,42 @@ and streamed chat through FastAPI with an injected backend. The test stack
 emitted one Starlette deprecation warning about the httpx TestClient transport;
 no checks failed. Full model inference and the public Kaggle tunnel still
 require validation in the execution environment.
+
+
+### Docker demo
+
+The repository Dockerfile builds React in a separate stage and serves it
+through one FastAPI process. Compose provides a CPU packaging smoke test
+with simulated providers, CPU inference and NVIDIA GPU inference.
+Corpus and model artifacts are mounted read-only, while an inference volume
+holds caches and extracted artifacts. See the [Docker demo instructions](../demo/web/README.md#docker).
+
+### LangGraph demo prototype
+
+The optional `demo-graph` dependency pins LangGraph 1.2.25. Run the separate
+learning script locally to inspect the streamed events for all three scenarios,
+or pass `legal`, `clarify`, or `out_of_scope` to run one scenario.
+
+```bash
+python -m pip install -e '.[demo-graph]'
+python scripts/demo_langgraph.py
+```
+
+The input contains the current question and conversation history. The
+classification node sends direct replies to the reply node. Legal questions
+go through context resolution and clarification before retrieval. The retrieval
+node uses the demo's existing backend interface and emits ranked evidence
+before the answer node emits text. The script displays these events as JSON
+lines using LangGraph's custom streaming mode. The inputs, evidence and
+answers in this exercise are simulated. See the
+[LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
+and [custom streaming](https://docs.langchain.com/oss/python/langgraph/streaming#custom-data).
+
+The prototype runs as a separate CLI. The FastAPI server continues to use the
+existing route handler. The standalone run verifies branch behavior and event
+order using injected functions. The local check passed five graph tests and
+78 existing demo tests. Measuring live latency and call counts would require
+a run with the serving backend and model provider.
 
 
 ### Question scope routing (2026-11-08)

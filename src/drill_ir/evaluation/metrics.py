@@ -1,4 +1,4 @@
-"""Official DRiLL set-based macro metrics."""
+"""Official DRiLL set metrics and fixed-cutoff ranking diagnostics."""
 
 from dataclasses import asdict, dataclass
 import math
@@ -15,6 +15,50 @@ class DrillMetrics:
 
     def to_dict(self) -> dict[str, float | int]:
         return asdict(self)
+
+
+RANKING_CONVENTION = "stable_unique_aid_before_cutoff; precision_denominator=k; binary_relevance"
+
+
+def evaluate_rankings(
+    gold: Mapping[int, Iterable[int]], rankings: Mapping[int, Iterable[int]], cutoffs: Iterable[int],
+) -> tuple[dict[int, dict[str, float]], dict[int, dict[int, dict[str, float]]]]:
+    """Return macro and per-query fixed-cutoff metrics on stable unique aid ranks."""
+    values = list(cutoffs)
+    if not values or any(type(k) is not int or k <= 0 for k in values):
+        raise ValueError("Ranking cutoffs must be positive integers")
+    if not gold:
+        raise ValueError("Cannot evaluate an empty gold mapping")
+    if extra := set(rankings) - set(gold):
+        raise ValueError(f"Rankings contain unknown qids: {sorted(extra)[:10]}")
+
+    ks = sorted(set(values))
+    discounts = [1 / math.log2(rank + 1) for rank in range(1, ks[-1] + 1)]
+    per_query: dict[int, dict[int, dict[str, float]]] = {}
+    for qid, relevant in gold.items():
+        gold_set = set(relevant)
+        if not gold_set:
+            raise ValueError(f"Gold labels are empty for qid={qid}")
+        aids = tuple(dict.fromkeys(rankings.get(qid, ())))[:ks[-1]]
+        hits = [i for i, aid in enumerate(aids, start=1) if aid in gold_set]
+        per_query[qid] = {}
+        for k in ks:
+            positions = [rank for rank in hits if rank <= k]
+            per_query[qid][k] = {
+                "precision": len(positions) / k,
+                "recall": len(positions) / len(gold_set),
+                "hit_rate": float(bool(positions)),
+                "mrr": 1 / positions[0] if positions else 0.0,
+                "ndcg": sum(discounts[rank - 1] for rank in positions) / sum(discounts[:min(k, len(gold_set))]),
+            }
+    macro = {
+        k: {
+            name: sum(row[k][name] for row in per_query.values()) / len(gold)
+            for name in next(iter(per_query.values()))[k]
+        }
+        for k in ks
+    }
+    return macro, per_query
 
 
 def evaluate_predictions(

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print a machine-readable validation report for DRiLL Parquet files."""
+"""Validate DRiLL input files or a pinned dataset manifest."""
 
 from pathlib import Path
 import sys

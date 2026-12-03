@@ -6,6 +6,11 @@ initially centered on the VLSP 2025 DRiLL benchmark.
 The current research goal is to evaluate legal structure and explicit article
 references against a strong, reproducible retrieval and reranking baseline.
 
+The Legal RAG roadmap builds on that retrieval stack to add grounded answers,
+citations, evaluation and deployment. The implementation sequence and system
+boundaries are documented in the [roadmap](docs/ROADMAP.md) and
+[architecture](docs/ARCHITECTURE.md).
+
 ## Current pipeline and measured result
 
 The current practical submission baseline uses VnCoreNLP BM25,

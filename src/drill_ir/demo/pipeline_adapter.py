@@ -29,16 +29,19 @@ from drill_ir.retrieval import build_retriever
 from drill_ir.text_features import chunk_pair_features
 
 from drill_ir.demo.backend import Evidence
+from drill_ir.demo.citation_metadata import load_citation_metadata
 from drill_ir.demo.runtime import (
     RERANKER_MIN_FREE_GIB, pin_dense_search_to_cpu, place_unloaded_reranker,
 )
+from drill_ir.demo.timing import ChatTiming
 
 
 ARTIFACT_GLOB = "*pool50_fixed448_refoff_epoch1_ckpt1234*complete_results.tar.gz"
-WORK_ROOT = Path("/kaggle/working/drill_streamlit_demo")
+INPUT_ROOT = Path(os.environ.get("DRILL_INPUT_ROOT") or "/kaggle/input")
+WORK_ROOT = Path(os.environ.get("DRILL_WORK_ROOT") or "/kaggle/working/drill_streamlit_demo")
 
 
-def _unique_file(pattern: str, *, root: Path = Path("/kaggle/input")) -> Path:
+def _unique_file(pattern: str, *, root: Path = INPUT_ROOT) -> Path:
     matches = sorted(path for path in root.rglob(pattern) if path.is_file())
     if len(matches) != 1:
         raise RuntimeError(f"Expected exactly one input matching {pattern!r}; found {matches}")
@@ -47,7 +50,7 @@ def _unique_file(pattern: str, *, root: Path = Path("/kaggle/input")) -> Path:
 
 def _model_root(slug: str) -> Path:
     matches = []
-    for config in Path("/kaggle/input").rglob("config.json"):
+    for config in INPUT_ROOT.rglob("config.json"):
         root = config.parent
         if slug not in str(root).lower():
             continue
@@ -61,7 +64,7 @@ def _model_root(slug: str) -> Path:
 
 def _checkpoint_root() -> Path:
     matches = []
-    for manifest_path in Path("/kaggle/input").rglob("checkpoint_manifest.json"):
+    for manifest_path in INPUT_ROOT.rglob("checkpoint_manifest.json"):
         checkpoint = manifest_path.parent
         if checkpoint.name != "checkpoint-1234":
             continue
@@ -97,9 +100,8 @@ def _safe_extract(archive_path: Path, target: Path) -> None:
 
 def _resolve_retrieval_cache(slug: str) -> tuple[Path, bool]:
     """Resolve one verified attached cache, or allocate a working cache path."""
-    input_root = Path("/kaggle/input")
-    manifests = sorted(input_root.rglob(f"manifest_{slug}.json"))
-    archives = sorted(input_root.rglob(f"retrieval_cache_{slug}.tar"))
+    manifests = sorted(INPUT_ROOT.rglob(f"manifest_{slug}.json"))
+    archives = sorted(INPUT_ROOT.rglob(f"retrieval_cache_{slug}.tar"))
     if len(manifests) > 1 or (not manifests and len(archives) > 1):
         raise RuntimeError(f"Ambiguous attached retrieval cache {slug}: manifests={manifests}, archives={archives}")
     if manifests:
@@ -121,7 +123,7 @@ def _resolve_retrieval_cache(slug: str) -> tuple[Path, bool]:
         if payload.get("selection", {}).get("slug") != slug or not payload.get("verified_cache_hit") or not root.is_dir():
             raise RuntimeError(f"Invalid retrieval cache archive: {archives[0]}")
         return root, True
-    expanded = sorted(path for path in input_root.rglob(slug) if path.is_dir())
+    expanded = sorted(path for path in INPUT_ROOT.rglob(slug) if path.is_dir())
     if len(expanded) > 1:
         raise RuntimeError(f"Ambiguous expanded retrieval cache {slug}: {expanded}")
     if expanded:
@@ -321,7 +323,8 @@ class FixedWindowPool50Backend:
             raise FileNotFoundError(f"VnCoreNLP JAR not found: {jar}")
 
         WORK_ROOT.mkdir(parents=True, exist_ok=True)
-        self.artifact_root = WORK_ROOT / "complete_results"
+        archive_sha256 = _sha256(archive_path)
+        self.artifact_root = WORK_ROOT / "complete_results" / archive_sha256
         artifacts = _load_artifacts(archive_path, self.artifact_root, checkpoint)
         config = artifacts.config
         dense_search_devices = pin_dense_search_to_cpu(config["retrieval"])
@@ -413,10 +416,14 @@ class FixedWindowPool50Backend:
         self.articles_by_aid = {article.aid: article for article in self.articles}
         if len(self.articles_by_aid) != len(self.articles):
             raise ValueError("Corpus has duplicate article IDs; refusing to serve ambiguous evidence")
+        citation_path = os.environ.get("DRILL_CITATION_CORPUS_PATH")
+        self.citation_metadata = load_citation_metadata(corpus_path, Path(citation_path) if citation_path else None)
 
         print({
             "demo_corpus": str(corpus_path),
+            "citation_corpus": citation_path or str(corpus_path),
             "complete_results_archive": str(archive_path),
+            "complete_results_sha256": archive_sha256,
             "checkpoint": str(checkpoint),
             "harrier": str(harrier),
             "e5": str(e5),
@@ -461,28 +468,35 @@ class FixedWindowPool50Backend:
         }, flush=True)
 
     def search(self, question: str) -> list[Evidence]:
+        return self.search_with_timings(question, ChatTiming())
+
+    def search_with_timings(self, question: str, timing: ChatTiming) -> list[Evidence]:
         text = str(question).strip()
         if not text:
             return []
         self._query_counter += 1
         query = Query(qid=self._query_counter, question=text, relevant_aids=())
         retrieval_top_k = int(self._artifacts.config["retrieval"]["top_k"])
-        first_stage = self.retriever.retrieve([query], top_k=retrieval_top_k)
+        with timing.measure("first_stage"):
+            first_stage = self.retriever.retrieve([query], top_k=retrieval_top_k)
         _log_cuda_memory_if_available("after_dense_retrieval")
         component_results = self.retriever.component_results()
-        candidates = self.retriever.retrieve_chunks(
-            [query],
-            top_k=int(self.reranker_config["candidate_pool_size"]),
-            dense_depth=int(self.reranker_config["retrieved_chunk_depth"]),
-        )
+        with timing.measure("chunk_candidates"):
+            candidates = self.retriever.retrieve_chunks(
+                [query],
+                top_k=int(self.reranker_config["candidate_pool_size"]),
+                dense_depth=int(self.reranker_config["retrieved_chunk_depth"]),
+            )
         self._place_reranker_after_retrieval()
         _log_cuda_memory_if_available("before_cross_encoder")
-        reranked = self.reranker.rerank_chunks([query], candidates)
+        with timing.measure("rerank"):
+            reranked = self.reranker.rerank_chunks([query], candidates)
         _log_cuda_memory_if_available("after_cross_encoder")
         chunk_scores = self.reranker.chunk_scores_by_qid()[query.qid]
         if not reranked or not reranked[0].aids:
             return []
 
+        ltr_started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="drill-query-") as temporary:
             run_dir = Path(temporary)
             _write_jsonl(run_dir / "predictions.jsonl", [{
@@ -543,7 +557,9 @@ class FixedWindowPool50Backend:
                 self._artifacts.lightgbm_model.predict(examples["features"]),
                 dtype=np.float64,
             )
+        timing.record("lightgbm_and_features", ltr_started)
 
+        selection_started = time.monotonic()
         order = sorted(
             range(len(examples["aids"])),
             key=lambda index: (-float(lgbm_scores[index]), int(examples["original_ranks"][index])),
@@ -558,17 +574,24 @@ class FixedWindowPool50Backend:
             self._artifacts.cardinality_deployment,
         )
         selected_aids = selected[query.qid]
+        timing.record("cardinality", selection_started)
         evidence = []
         score_by_aid = dict(zip(ranked_aids, ranked_scores, strict=True))
         for aid in selected_aids:
             article = self.articles_by_aid.get(int(aid))
             if article is None:
                 raise KeyError(f"Selected aid is absent from the indexed corpus: {aid}")
+            metadata = self.citation_metadata[article.aid]
             evidence.append(Evidence(
                 aid=str(article.aid),
                 text=article.text,
-                law_id=article.law_id,
+                law_id=metadata.law_id,
+                title=metadata.article_title,
                 score=score_by_aid.get(article.aid),
+                law_name=metadata.law_name,
+                article_number=metadata.article_number,
+                article_title=metadata.article_title,
+                is_draft=metadata.is_draft,
             ))
         return evidence
 

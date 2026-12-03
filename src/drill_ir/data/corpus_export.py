@@ -8,6 +8,9 @@ from tempfile import NamedTemporaryFile
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from .io import ordered_article_ids
+from .paths import LOCAL_RAW_CORPUS
+
 
 CORPUS_SCHEMA = pa.schema([
     ("id", pa.int64()),
@@ -22,22 +25,23 @@ CORPUS_SCHEMA = pa.schema([
 ])
 
 
-def _article_ids(documents: list[dict]) -> list[tuple[int, list[int]]]:
-    return [(row["id"], [article["aid"] for article in row["content"]]) for row in documents]
-
-
 def export_corpus_parquet(source: Path, destination: Path) -> int:
     """Verify JSON equality and existing ID order before publishing the export."""
     if source.resolve() == destination.resolve():
         raise ValueError("The source JSON and destination Parquet must be different files.")
+    if destination.resolve().is_relative_to(LOCAL_RAW_CORPUS.parent.resolve()):
+        raise ValueError("Write the enriched export outside the raw corpus directory.")
     with source.open(encoding="utf-8") as stream:
         documents = json.load(stream)
     if not isinstance(documents, list) or not documents:
         raise ValueError("Corpus JSON must contain a nonempty array of documents.")
 
     if destination.is_file():
-        previous = pq.read_table(destination, columns=["id", "content"]).to_pylist()
-        if _article_ids(previous) != _article_ids(documents):
+        parquet = pq.ParquetFile(destination)
+        if not parquet.schema_arrow.equals(CORPUS_SCHEMA, check_metadata=False):
+            raise ValueError("The destination is not an enriched corpus. Use a separate output path.")
+        previous = parquet.read(columns=["id", "content"]).to_pylist()
+        if ordered_article_ids(previous) != ordered_article_ids(documents):
             raise ValueError("The destination has a different document or article ID order.")
         del previous
         mode = S_IMODE(destination.stat().st_mode)

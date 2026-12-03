@@ -4,6 +4,7 @@ from pathlib import Path
 
 LOCAL_DATA_DIR = Path("data")
 LOCAL_DATASET_DIR = LOCAL_DATA_DIR / "dataset"
+LOCAL_RAW_CORPUS = LOCAL_DATASET_DIR / "raw" / "legal-corpus.parquet"
 LOCAL_EDITABLE_CORPUS = LOCAL_DATASET_DIR / "json" / "legal-corpus.json"
 LOCAL_LEGAL_TEXT_DIR = LOCAL_DATA_DIR / "laws"
 LOCAL_STATS_DIR = LOCAL_DATA_DIR / "stats"

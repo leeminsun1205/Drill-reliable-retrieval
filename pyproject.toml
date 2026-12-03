@@ -41,6 +41,7 @@ demo = [
     "fastapi==0.162.2",
     "uvicorn==0.54.0",
 ]
+demo-graph = ["langgraph==1.2.25"]
 streamlit = [
     "openai>=1.66,<3",
     "streamlit>=1.41,<2",
