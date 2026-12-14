@@ -1,6 +1,5 @@
 """Check bounded conversation context and question resolution without API calls."""
 import json
-import sys
 from types import SimpleNamespace
 
 from drill_ir.demo.memory import HistoryTurn, history_messages, resolve_question
@@ -21,49 +20,30 @@ def test_question_without_history_does_not_need_api(monkeypatch):
 
 def test_followup_resolution_uses_history_and_configured_model(monkeypatch):
     calls = []
-    class Client:
-        def __init__(self, **kwargs):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            pass
-        def create(self, **kwargs):
-            calls.append(kwargs)
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Ô tô vượt đèn đỏ?'))])
-    monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=Client))
+    def invoke(messages, *, timeout_seconds):
+        calls.append((messages, timeout_seconds))
+        return 'Ô tô vượt đèn đỏ?'
+    monkeypatch.setattr('drill_ir.demo.memory.invoke_chat_model', invoke)
     monkeypatch.setenv('OPENAI_API_KEY', 'fake-key')
     monkeypatch.setenv('OPENAI_MODEL', 'configured-model')
     history = [HistoryTurn(question='Xe máy vượt đèn đỏ?', answer='Trả lời cũ')]
     assert resolve_question('Còn ô tô?', history) == 'Ô tô vượt đèn đỏ?'
-    assert calls[0]['model'] == 'configured-model'
-    assert calls[0]['messages'][1:3] == history_messages(history)
-    assert calls[0]['messages'][-1] == {'role': 'user', 'content': 'Còn ô tô?'}
+    messages, timeout = calls[0]
+    assert timeout == 30.0
+    assert messages[1:3] == history_messages(history)
+    assert messages[-1] == {'role': 'user', 'content': 'Còn ô tô?'}
 
 
 def test_answer_receives_recent_context_and_current_evidence(monkeypatch):
     calls = []
-    class Stream:
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            pass
-        def __iter__(self):
-            yield SimpleNamespace(choices=[SimpleNamespace(
-                delta=SimpleNamespace(content='“Bằng chứng mới” [aid=new]'), finish_reason=None,
-            )])
-            yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None), finish_reason='stop')])
-    class Client:
-        def __init__(self, **kwargs):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            pass
-        def create(self, **kwargs):
-            calls.append(kwargs)
-            return Stream()
-    monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=Client))
+    class FakeModel:
+        def stream(self, messages, **kwargs):
+            calls.append({'messages': messages, **kwargs})
+            yield SimpleNamespace(content='“Bằng chứng mới” [aid=new]', response_metadata={})
+            yield SimpleNamespace(content='', response_metadata={'finish_reason': 'stop'})
+    from drill_ir.rag import provider
+    monkeypatch.setattr(provider, '_chat_model', lambda **kwargs: FakeModel())
+    monkeypatch.setattr(provider, '_to_langchain_messages', lambda messages: list(messages))
     from drill_ir.demo import answering
     from drill_ir.demo.backend import Evidence
     from drill_ir.rag.legal_qa import complete_legal_answer, prepare_legal_answer

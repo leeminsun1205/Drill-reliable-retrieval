@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from drill_ir.demo.backend import Evidence
 from drill_ir.demo.memory import HistoryTurn, history_messages
+from drill_ir.rag.provider import invoke_chat_model
 
 
 logger = logging.getLogger(__name__)
@@ -60,19 +61,10 @@ class Clarification(BaseModel):
 
 
 def _request_json(instructions: str, messages: list[dict[str, str]]) -> dict:
-    from openai import OpenAI
-    key = os.environ.get('OPENAI_API_KEY', '').strip()
-    model = os.environ.get('OPENAI_MODEL', '').strip()
-    if not key or not model:
-        raise RuntimeError('Missing answer API configuration')
-    options = {'api_key': key, 'timeout': 20.0, 'max_retries': 0}
-    if url := os.environ.get('OPENAI_BASE_URL', '').strip():
-        options['base_url'] = url
-    with OpenAI(**options) as client:
-        response = client.chat.completions.create(model=model, messages=[
-            {'role': 'system', 'content': instructions}, *messages,
-        ])
-    text = response.choices[0].message.content if response.choices else None
+    text = invoke_chat_model(
+        [{'role': 'system', 'content': instructions}, *messages],
+        timeout_seconds=20.0,
+    )
     return _parse_response(text)
 
 

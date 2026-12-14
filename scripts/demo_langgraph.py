@@ -57,7 +57,9 @@ def main() -> None:
     for name in cases:
         question = examples[name][0]
         for event in graph.stream({"question": question, "history": []}, stream_mode="custom", version="v2"):
-            print(json.dumps({"case": name, **event["data"]}, ensure_ascii=False))
+            data = event["data"]
+            if data.get("type") != "_stage":
+                print(json.dumps({"case": name, **data}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

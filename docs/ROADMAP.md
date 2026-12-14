@@ -18,9 +18,9 @@ nghiên cứu truy hồi vẫn theo giao thức thực nghiệm hiện tại. [K
 | Retrieval và NLP | `COMPLETED` cho BM25, dense, FAISS, WRRF, cross-encoder và batch inference | P0. Chuẩn hóa artifact và đường truyền evidence. P1 cho metadata filtering khi có use case đã xác định. [Retrieval factory](../src/drill_ir/retrieval/factory.py) |
 | Fine-tuning | `COMPLETED` cho cross-encoder, hard negatives và mixed precision | P2 cho các lần huấn luyện thêm. Tiếp tục dùng checkpoint đã chọn. Trọng số checkpoint trong workspace audit chưa có, khả năng tải lại từ remote là `UNKNOWN`. [Reranker training](../src/drill_ir/reranking/training.py) |
 | Retrieval evaluation | `PARTIALLY IMPLEMENTED` | P0. Có Precision/Recall/F2, kiểm tra recall theo cutoff và phân tích theo query. Bổ sung Hit Rate, MRR và nDCG. [Evaluation](evaluation.md) |
-| RAG và citation | `PARTIALLY IMPLEMENTED` | P0. Có chat stream, evidence và follow-up. Thiếu context budget theo token, kiểm tra citation và hợp đồng provider chung. [Demo API](../src/drill_ir/demo/api.py) · [Generation](../src/drill_ir/demo/answering.py) |
+| RAG và citation | `PARTIALLY IMPLEMENTED` | Có context budgeting, kiểm tra citation nguyên văn, provider interface và luồng FastAPI chạy qua LangGraph. LangChain `ChatOpenAI` adapter được dùng cho các lời gọi chat. Chưa đo chất lượng câu trả lời RAG bằng model thật. [Workflow](../src/drill_ir/demo/langgraph_workflow.py) · [Provider](../src/drill_ir/rag/provider.py) |
 | RAG evaluation và hallucination | `NOT IMPLEMENTED` | P0. Dùng `relevant_laws` làm gold evidence, thêm evaluator, rubric và mẫu review người. Đáp án chuyên gia đã xác minh chưa có trong dữ liệu local được audit. [Thiết kế đánh giá RAG](evaluation.md#rag-evaluation-design) |
-| LangGraph và công cụ | `PARTIALLY IMPLEMENTED` | P1. Có prototype routing với dependency được inject. P2 cho checkpoint và tool có use case, P3 cho MCP. [Prototype](../src/drill_ir/demo/langgraph_workflow.py) |
+| LangGraph và LangChain | `PARTIALLY IMPLEMENTED` | LangGraph điều phối workflow legal QA ở serving; LangChain cung cấp chat-model adapter. Chưa có durable checkpoint hoặc tool calling vì hiện chưa có yêu cầu nghiệp vụ cần chúng. [Workflow](../src/drill_ir/demo/langgraph_workflow.py) · [Provider](../src/drill_ir/rag/provider.py) |
 | Backend, frontend và storage | `PARTIALLY IMPLEMENTED` | P0 cho hợp đồng chat/citation. P1 cho retrieval API, history và feedback. [Demo](../demo/README.md) |
 | Serving, kiểm thử, triển khai và quan sát | `NEEDS IMPROVEMENT` | P0 cho test tính đúng. P1 cho CI, dependency lock, inference smoke và đo latency/usage. Có Docker smoke và profile inference trong working tree tại audit. [Execution](execution.md) |
 | Security và reliability | `PARTIALLY IMPLEMENTED` | P0 cho input, deadline, secret và prompt-injection cases. Auth, rate limit theo client và chính sách lưu dữ liệu là điều kiện mở public. [Kiến trúc](ARCHITECTURE.md) |
@@ -85,3 +85,14 @@ stream trạng thái và nguồn khi xử lý. Phát nội dung trả lời sau 
 trích dẫn toàn lượt. Cách này tăng thời gian trước khi người dùng thấy câu
 trả lời và tránh phát bản nháp có trích dẫn sai. Phase 4 sẽ đo tỷ lệ trả lời,
 tỷ lệ từ chối và mức bằng chứng hỗ trợ cho kết luận. [Giao thức đánh giá](evaluation.md#rag-evaluation-design)
+
+## Mốc tích hợp LangGraph và LangChain
+
+Theo yêu cầu phát triển ứng dụng, FastAPI hiện dùng LangGraph để điều phối
+rewrite, clarification, retrieval, context packing, generation, citation
+validation và suggestions. Scope classification vẫn chạy trước graph để giữ
+nguyên hành vi HTTP 503 khi phân loại lỗi. Các lời gọi model đồng bộ và streaming
+đều đi qua LangChain `ChatOpenAI`; prompt, timeout, `max_retries=0`, retrieval,
+reranking và citation policy được giữ nguyên. Đây là thay đổi ở serving/demo,
+không tham gia training hoặc experiment runner. Chưa có số đo so sánh latency
+trước/sau hay live RAG evaluation sau khi tích hợp.

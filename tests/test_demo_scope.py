@@ -1,7 +1,4 @@
 """Local classifier contract checks, not measured semantic accuracy."""
-import sys
-from types import SimpleNamespace
-
 import pytest
 
 from drill_ir.demo.scope import Intent, classify_question
@@ -24,22 +21,15 @@ def test_simple_identity_and_greeting_need_no_api(question, monkeypatch):
 ])
 def test_semantic_route_uses_configured_model_and_only_question(question, label, monkeypatch, with_history):
     calls = []
-    class Client:
-        def __init__(self, **kwargs):
-            assert kwargs['api_key'] == 'test-key'
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            pass
-        def create(self, **kwargs):
-            calls.append(kwargs)
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=label))])
-    monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=Client))
+    def invoke(messages, *, timeout_seconds):
+        calls.append((messages, timeout_seconds))
+        return label
+    monkeypatch.setattr('drill_ir.demo.scope.invoke_chat_model', invoke)
     monkeypatch.setenv('OPENAI_API_KEY', 'test-key')
     monkeypatch.setenv('OPENAI_MODEL', 'configured-model')
     history = [HistoryTurn(question='Xe máy vượt đèn đỏ?', answer='Trả lời cũ')] if with_history else []
     assert classify_question(question, history) == Intent(label)
-    assert calls[0]['model'] == 'configured-model'
-    assert calls[0]['messages'][1:-1] == history_messages(history)
-    assert calls[0]['messages'][-1] == {'role': 'user', 'content': question}
+    messages, timeout = calls[0]
+    assert timeout == 30.0
+    assert messages[1:-1] == history_messages(history)
+    assert messages[-1] == {'role': 'user', 'content': question}

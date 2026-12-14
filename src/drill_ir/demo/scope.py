@@ -5,9 +5,10 @@ from collections.abc import Sequence
 from drill_ir.demo.memory import HistoryTurn, history_messages
 
 from enum import Enum
-import os
 import re
 import unicodedata
+
+from drill_ir.rag.provider import invoke_chat_model
 
 
 class Intent(str, Enum):
@@ -68,26 +69,9 @@ def classify_question(question: str, history: Sequence[HistoryTurn] = ()) -> Int
     }:
         return Intent.INTRO
 
-    from openai import OpenAI
-
-    key = os.environ.get('OPENAI_API_KEY', '').strip()
-    model = os.environ.get('OPENAI_MODEL', '').strip()
-    if not key or not model:
-        raise RuntimeError('Scope classification requires OPENAI_API_KEY and OPENAI_MODEL')
-    options = {'api_key': key, 'timeout': 30.0, 'max_retries': 0}
-    base_url = os.environ.get('OPENAI_BASE_URL', '').strip()
-    if base_url:
-        options['base_url'] = base_url
-    with OpenAI(**options) as client:
-        response = client.chat.completions.create(
-            model=model,
-            messages=[
-                {'role': 'system', 'content': CLASSIFICATION_INSTRUCTIONS + '\nDùng lịch sử chỉ để hiểu câu hỏi tiếp nối (ví dụ: còn ô tô thì sao). Phân loại câu cuối; chủ đề pháp lý cũ không làm câu ngoài phạm vi mới thành hợp lệ.'},
-                *history_messages(history),
-                {'role': 'user', 'content': question},
-            ],
-        )
-    if not response.choices:
-        raise ValueError('Scope classifier returned no choices')
-    label = response.choices[0].message.content
+    label = invoke_chat_model([
+        {'role': 'system', 'content': CLASSIFICATION_INSTRUCTIONS + '\nDùng lịch sử chỉ để hiểu câu hỏi tiếp nối (ví dụ: còn ô tô thì sao). Phân loại câu cuối; chủ đề pháp lý cũ không làm câu ngoài phạm vi mới thành hợp lệ.'},
+        *history_messages(history),
+        {'role': 'user', 'content': question},
+    ], timeout_seconds=30.0)
     return Intent((label or '').strip())

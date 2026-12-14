@@ -4,6 +4,7 @@ import json
 import pytest
 
 pytest.importorskip('fastapi')
+pytest.importorskip('langgraph')
 from fastapi.testclient import TestClient
 from drill_ir.demo.api import create_app as _create_app
 from drill_ir.demo.scope import Intent, INTRODUCTION, OUT_OF_SCOPE, classify_question

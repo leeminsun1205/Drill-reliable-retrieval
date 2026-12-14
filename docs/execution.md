@@ -181,16 +181,17 @@ The existing FastAPI/React entry point uses the Phase 3 answer pipeline with
 the frozen retrieval and reranking artifacts. Follow the [demo setup](../demo/README.md)
 for model mounts, corpus and frontend. Configure the generation provider with
 `OPENAI_MODEL`, `OPENAI_API_KEY` and optional `OPENAI_BASE_URL`. The adapter
-calls a streaming Chat Completions endpoint that supports `max_tokens` and a
-terminal `stop` finish reason. Use a server and model that implement this
-contract. Existing scope, rewrite and suggestion calls use the same provider
-environment variables.
+uses LangChain `ChatOpenAI` against a streaming Chat Completions endpoint that
+supports `max_tokens` and a terminal `stop` finish reason. Scope, rewrite,
+clarification, suggestions and answer generation use this same adapter and
+environment configuration. LangGraph runs the legal QA stages after FastAPI's
+scope preflight.
 
 | Environment variable | Default | Behavior |
 | --- | ---: | --- |
 | `DRILL_RAG_CONTEXT_TOKENS` | 8192 | Combined input and output budget. Set this within the provider's configured context window. |
 | `DRILL_RAG_OUTPUT_TOKENS` | 768 | Reserved for output and sent as `max_tokens`. |
-| `DRILL_RAG_TIMEOUT_SECONDS` | 45 | Generation SDK I/O timeout and a wall-clock deadline checked as stream events arrive. Automatic SDK retries are disabled. |
+| `DRILL_RAG_TIMEOUT_SECONDS` | 45 | LangChain model I/O timeout and a wall-clock deadline checked as stream events arrive. Automatic model retries are disabled. |
 
 Input packing uses a conservative UTF-8 byte-based estimate with fixed
 chat-template overhead. The estimate covers system instructions, question,
@@ -273,32 +274,31 @@ with simulated providers, CPU inference and NVIDIA GPU inference.
 Corpus and model artifacts are mounted read-only, while an inference volume
 holds caches and extracted artifacts. See the [Docker demo instructions](../demo/README.md#docker).
 
-### LangGraph demo prototype
+### LangGraph workflow used by FastAPI
 
-The optional `demo-graph` dependency pins LangGraph 1.2.25. Run the separate
-learning script locally to inspect the streamed events for all three scenarios,
-or pass `legal`, `clarify`, or `out_of_scope` to run one scenario.
+The `demo` extra now includes LangGraph 1.2.25 and `langchain-openai`. FastAPI
+builds the workflow once after loading the retrieval backend. Scope
+classification remains a FastAPI preflight so its existing HTTP 503 behavior
+is preserved; the graph receives that intent and controls the subsequent
+legal QA stages.
 
 ```bash
-python -m pip install -e '.[demo-graph]'
-python scripts/demo_langgraph.py
+python -m pip install -e '.[demo]'
+python -m pytest tests/test_demo_api.py tests/test_demo_langgraph.py tests/test_rag.py
 ```
 
-The input contains the current question and conversation history. The
-classification node sends direct replies to the reply node. Legal questions
-go through context resolution and clarification before retrieval. The retrieval
-node uses the demo's existing backend interface and emits ranked evidence
-before the answer node emits text. The script displays these events as JSON
-lines using LangGraph's custom streaming mode. The inputs, evidence and
-answers in this exercise are simulated. See the
+The graph runs query rewriting, clarification, retrieval, context packing,
+answer generation, citation validation and optional suggestions. It calls the
+existing retrieval backend, shared RAG functions and latency tracker; it does
+not add checkpoint persistence. Tests use injected backends and providers. See the
 [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
 and [custom streaming](https://docs.langchain.com/oss/python/langgraph/streaming#custom-data).
 
-The prototype runs as a separate CLI. The FastAPI server continues to use the
-existing route handler. The standalone run verifies branch behavior and event
-order using injected functions. The local check passed five graph tests and
-78 existing demo tests. Measuring live latency and call counts would require
-a run with the serving backend and model provider.
+LangChain handles chat-model calls through `ChatOpenAI`; prompt text and output
+validation remain in the project modules. This is a serving-only integration;
+training, retrieval experiments and benchmark result artifacts do not use
+LangChain or LangGraph. Live model quality and latency still require a run with
+the serving backend and configured provider.
 
 
 ### Question scope routing (2026-11-08)

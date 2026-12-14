@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from dataclasses import asdict, replace
 import json
 import logging
 import os
@@ -17,16 +16,16 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from drill_ir.demo.backend import load_backend, normalize_evidence
+from drill_ir.demo.backend import load_backend
 from drill_ir.demo.scope import DIRECT_REPLIES, Intent, classify_question
 
 from drill_ir.demo.memory import HistoryTurn, MAX_HISTORY_TURNS, resolve_question
 
 from drill_ir.demo.interaction import clarify_question, related_questions, error_message
+from drill_ir.demo.langgraph_workflow import build_demo_graph
 from drill_ir.demo.timing import ChatTiming
 from drill_ir.rag.context import ContextBudget
-from drill_ir.rag.legal_qa import complete_legal_answer
-from drill_ir.rag.provider import GenerationProvider, OpenAICompatibleProvider
+from drill_ir.rag.provider import GenerationProvider, LangChainOpenAICompatibleProvider
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +44,7 @@ class ChatRequest(BaseModel):
 
 
 def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
-               provider_factory: Callable[[], GenerationProvider] = OpenAICompatibleProvider.from_env,
+               provider_factory: Callable[[], GenerationProvider] = LangChainOpenAICompatibleProvider.from_env,
                context_budget: ContextBudget | None = None,
                static_dir: Path | None = None, scope_classifier: Callable = classify_question,
                question_resolver: Callable = resolve_question,
@@ -55,10 +54,22 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.backend = None
+        app.state.workflow = None
         try:
             # One model/index instance per process. Run uvicorn with one worker.
             from starlette.concurrency import run_in_threadpool
             app.state.backend = await run_in_threadpool(backend_factory)
+            if app.state.backend is not None:
+                app.state.workflow = build_demo_graph(
+                    backend=app.state.backend,
+                    scope_classifier=scope_classifier,
+                    question_resolver=question_resolver,
+                    clarification_checker=clarification_checker,
+                    answer_stream=answer_stream,
+                    provider_factory=provider_factory,
+                    context_budget=context_budget,
+                    suggestion_generator=suggestion_generator,
+                )
         except Exception:
             logger.exception('Demo backend initialization failed')
         try:
@@ -66,6 +77,7 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
         finally:
             backend = app.state.backend
             app.state.backend = None
+            app.state.workflow = None
             close = getattr(backend, 'close', None)
             if callable(close):
                 await run_in_threadpool(close)
@@ -75,7 +87,7 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
 
     @app.get('/api/health')
     def health():
-        ready = app.state.backend is not None
+        ready = app.state.backend is not None and app.state.workflow is not None
         return {'status': 'ready' if ready else 'unavailable', 'ready': ready}
 
     @app.post('/api/chat')
@@ -97,7 +109,7 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
                 media_type='application/x-ndjson',
                 headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
             )
-        if app.state.backend is None:
+        if app.state.backend is None or app.state.workflow is None:
             raise HTTPException(503, 'Pipeline chưa sẵn sàng. Kiểm tra log máy chủ.')
         # The shared GPU pipeline is not reentrant. Reject overlap instead of
         # creating an unbounded queue of expensive work on a demo server.
@@ -108,83 +120,25 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
             def event(event_type, **data):
                 return json.dumps({'type': event_type, **data}, ensure_ascii=False) + '\n'
 
-            def done(kind, **details):
-                profile = timing.snapshot()
-                return event('done', kind=kind, elapsed_ms=round(profile['total_ms']), timing=profile, **details)
-
-            stage = 'context'
+            stage = 'rewrite'
             try:
-                if payload.history:
-                    yield event('status', message='Đang làm rõ câu hỏi theo hội thoại…')
-                with timing.measure('rewrite'):
-                    search_question = question_resolver(payload.question, payload.history)
-                yield event('status', message='Đang kiểm tra tình huống…', stage='understanding')
-                with timing.measure('clarification'):
-                    clarification = clarification_checker(search_question, payload.history)
-                if clarification is not None:
-                    yield event('delta', text=clarification.question)
-                    yield event('suggestions', questions=clarification.options)
-                    yield done('clarification')
-                    return
-                stage = 'retrieval'
-                yield event('status', message='Đang tìm điều luật…', stage='retrieval')
-                with timing.measure('retrieval_pipeline'):
-                    profiled_search = getattr(app.state.backend, 'search_with_timings', None)
-                    found = (
-                        profiled_search(search_question, timing) if callable(profiled_search)
-                        else app.state.backend.search(search_question)
-                    )
-                    evidence = [normalize_evidence(item) for item in found]
-                packed = None
-                if answer_stream is None:
-                    from drill_ir.demo.answering import prepare_answer
-                    stage = 'context'
-                    with timing.measure('context'):
-                        packed = prepare_answer(
-                            payload.question, evidence, payload.history,
-                            standalone_question=search_question, budget=context_budget,
-                        )
-                    yield event('evidence', evidence=[span.to_dict() for span in packed.evidence],
-                                estimated_input_tokens=packed.estimated_input_tokens, dropped_aids=packed.dropped_aids)
-                else:
-                    yield event('evidence', evidence=[asdict(item) for item in evidence])
-                stage = 'answer'
-                yield event('status', message='Đang soạn câu trả lời…', stage='answer')
-                answer_parts = []
-                details = {}
-                kind = 'answer' if evidence else 'no_evidence'
-                with timing.measure('generation') as generation_started:
-                    if packed is None:
-                        for piece in answer_stream(payload.question, evidence, payload.history):
-                            if piece and evidence:
-                                timing.mark_answer_delta(generation_started)
-                            answer_parts.append(piece)
-                            yield event('delta', text=piece)
-                    else:
-                        answer = complete_legal_answer(
-                            packed, provider_factory,
-                            on_first_delta=lambda: timing.mark_provider_delta(generation_started),
-                        )
-                        if answer.reason and kind == 'answer':
-                            kind = 'insufficient_evidence'
-                        details = {'citations': [asdict(citation) for citation in answer.citations]}
-                        if answer.reason:
-                            details['reason'] = answer.reason
-                        else:
-                            timing.mark_answer_delta(generation_started)
-                        answer_parts.append(answer.text)
-                        yield event('delta', text=answer.text)
-                        evidence = [replace(span.source, text=span.text) for span in packed.evidence]
-                if kind == 'answer':
-                    yield event('status', message='Đang gợi ý câu hỏi liên quan…', stage='suggestions')
-                    try:
-                        with timing.measure('suggestions'):
-                            suggestions = suggestion_generator(payload.question, ''.join(answer_parts), evidence)
-                        yield event('suggestions', questions=suggestions)
-                    except Exception as error:
-                        logger.warning('Related question generation failed (%s)', type(error).__name__)
-                        yield event('warning', message='Chưa tạo được câu hỏi gợi ý; bạn vẫn có thể hỏi tiếp.')
-                yield done(kind, **details)
+                if app.state.workflow is None:
+                    raise RuntimeError('Legal QA workflow is not initialized')
+                graph_input = {
+                    'question': payload.question,
+                    'history': payload.history,
+                    'intent': intent,
+                    'timing': timing,
+                }
+                for chunk in app.state.workflow.stream(
+                    graph_input, stream_mode='custom', version='v2',
+                ):
+                    data = chunk.get('data', {})
+                    if data.get('type') == '_stage':
+                        stage = data.get('stage', stage)
+                        continue
+                    if 'type' in data:
+                        yield json.dumps(data, ensure_ascii=False) + '\n'
             except Exception as error:
                 logger.warning('Demo request failed at %s (%s)', stage, type(error).__name__)
                 yield event('error', message=error_message(error, stage), timing=timing.snapshot())

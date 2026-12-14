@@ -11,10 +11,13 @@ checkpoint `1234`, LightGBM `enhanced_v2` và multiclass–Ridge. Các kết qu�
 gắn với cấu hình, split và corpus của từng lần chạy. [Experiment runner](../src/drill_ir/experiment/run.py) · [Baseline](../README.md#current-pipeline-and-measured-result)
 
 FastAPI phục vụ bản React build từ `demo/dist`, readiness ở `/api/health` và
-NDJSON stream ở `/api/chat`.
-Demo có phân loại phạm vi câu hỏi, rewrite theo lịch sử, yêu cầu làm rõ,
-bằng chứng và sinh câu trả lời qua OpenAI-compatible API. React lưu lịch sử ở
-trình duyệt. Prototype LangGraph chạy qua CLI riêng với dependency được inject.
+NDJSON stream ở `/api/chat`. FastAPI phân loại phạm vi trước khi vào graph để
+giữ hợp đồng lỗi HTTP hiện có; LangGraph điều phối các bước rewrite theo lịch
+sử, làm rõ, retrieval, đóng gói context, sinh câu trả lời, kiểm tra citation
+và gợi ý tiếp theo. Graph được compile một lần khi ứng dụng khởi động và dùng
+backend được inject. Các lời gọi chat qua LangChain `ChatOpenAI` với endpoint
+OpenAI-compatible; prompt, retrieval và citation policy vẫn do module của repo
+quản lý. React lưu lịch sử ở trình duyệt.
 Docker/Compose có profile smoke, CPU và GPU trong working tree được audit.
 [API](../src/drill_ir/demo/api.py) · [Demo adapter](../src/drill_ir/demo/pipeline_adapter.py) · [Runtime](execution.md#docker-demo)
 
@@ -83,18 +86,23 @@ sánh cố định và ghi lại chỗ thay đổi body span do budget. `none`, 
 | --- | --- | --- |
 | `src/drill_ir/data/`, `preprocessing/` | Validation, nguồn, schema, normalization và chunking | Tái sử dụng code hiện có. Ingestion PDF/scan nằm ở lớp data khi Phase 11 bắt đầu. |
 | `src/drill_ir/retrieval/`, `reranking/`, `experiment/` | Xây và dùng index, ranking, thí nghiệm tái lập | Giữ BM25, Sentence Transformers, FAISS, RRF và reranker hiện có. Xem Qdrant nếu cần cập nhật index hoặc lọc payload trong serving. |
-| `src/drill_ir/rag/` | Evidence, context, provider và citation chia sẻ | Hàm Python và adapter OpenAI-compatible. LangGraph dùng cho routing có state và resume khi đến phase tương ứng. |
+| `src/drill_ir/rag/` | Evidence, context, provider và citation chia sẻ | Hàm Python, LangChain chat adapter OpenAI-compatible; không đổi retrieval/index. |
 | `src/drill_ir/evaluation/`, `analysis/` | Đánh giá retrieval, câu trả lời và phân tích lỗi | Dùng engine metric hiện có, thêm evaluator theo `aid` và rubric claim. RAGAS là tùy chọn cho một số metric reference-free. |
-| `src/drill_ir/demo/`, `demo/` | HTTP, schema request/response, giao diện chat | Giữ FastAPI + React và NDJSON. Cân nhắc SSE nếu có consumer cần. Dùng SQLite khi cần lưu lịch sử/feedback phía server và đánh giá PostgreSQL theo nhu cầu đồng thời. |
+| `src/drill_ir/demo/`, `demo/` | HTTP, workflow online, schema request/response và giao diện chat | FastAPI + React, LangGraph cho workflow online và NDJSON. Graph chưa bật checkpoint; lịch sử vẫn do browser gửi theo request. |
 | `data/`, `results/`, `configs/`, `scripts/`, `tests/` | Dữ liệu local, artifact, cấu hình, entry points và kiểm thử | Giữ layout hiện tại. Dùng file versioned cho corpus, checkpoint manifests và kết quả. Data, cache, model weights và secret ở ngoài Git. |
 
-### Ranh giới dùng chung trước Phase 4
+### Ranh giới dùng chung sau khi nối LangGraph vào API
 
 - `rag/legal_qa.py` giữ prompt, chuẩn bị context và kiểm tra câu trả lời qua
   `prepare_legal_answer()` và `complete_legal_answer()`. Adapter FastAPI
-  chuyển lịch sử request sang messages và phát NDJSON. Evaluator offline có
+  chuyển lịch sử request sang messages và phát NDJSON qua graph. Evaluator offline có
   thể gọi hai hàm từ `rag/` với cùng `ContextBudget` và provider, thay tập
   evidence giữa Oracle, Standard và Reranked. [Luồng QA dùng chung](../src/drill_ir/rag/legal_qa.py)
+- `demo/langgraph_workflow.py` là orchestration được FastAPI dùng cho nhánh
+  legal QA. Các node gọi lại hàm hiện có; graph không chứa logic retrieval,
+  reranking hay citation mới. `rag/provider.py` triển khai `GenerationProvider`
+  bằng LangChain `ChatOpenAI`; scope, rewrite, clarification và suggestions
+  dùng cùng adapter đồng bộ, giữ prompt và timeout hiện tại. [Workflow](../src/drill_ir/demo/langgraph_workflow.py) · [Provider](../src/drill_ir/rag/provider.py)
 - `build_ltr_examples_from_records()` dựng feature từ bản ghi trong bộ nhớ.
   `build_ltr_examples()` đọc artifact rồi gọi cùng hàm. Trên 438 query dev
   đã lưu, so sánh với phiên bản trước cho kết quả bằng nhau ở cả 57 và 61

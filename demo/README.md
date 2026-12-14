@@ -1,8 +1,10 @@
 # DRiLL Legal QA Web Demo
 
 React and TypeScript provide the interface. FastAPI serves the build and
-handles chat, retrieval and generation. See the [architecture](../docs/ARCHITECTURE.md)
-for the Python pipeline.
+handles the API; LangGraph orchestrates the legal QA steps. LangChain's
+`ChatOpenAI` adapter calls OpenAI-compatible model endpoints. Retrieval,
+reranking, context packing and citation checks remain in the repository's
+Python modules. See the [architecture](../docs/ARCHITECTURE.md).
 
 ## Kaggle
 
@@ -32,7 +34,10 @@ export DRILL_RETRIEVER_FACTORY=drill_ir.demo.pipeline_adapter:create_backend
 python -m uvicorn drill_ir.demo.api:app --host 127.0.0.1 --port 8501 --workers 1
 ```
 
-Provide the provider environment variables above. Configure
+At startup FastAPI builds one LangGraph workflow around the loaded retrieval
+backend. Each request gets fresh graph state; durable graph checkpoints and
+server-side conversation persistence are not enabled. Provide the provider
+environment variables above. Configure
 `DRILL_INPUT_ROOT` and `DRILL_WORK_ROOT` for local artifacts and caches, or set
 `DRILL_CORPUS_PATH`, `DRILL_CHECKPOINT_PATH`, `DRILL_HARRIER_PATH`, `DRILL_E5_PATH`,
 `DRILL_COMPLETE_RESULTS_ARCHIVE` and `DRILL_VNCORENLP_JAR` explicitly.
