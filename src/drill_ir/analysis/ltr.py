@@ -1,8 +1,9 @@
-"""Leakage-aware offline fusion of saved retrieval and reranker features."""
+"""LTR feature construction, offline evaluation, and final model fitting."""
 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable, Iterator
 import json
 import math
 from pathlib import Path
@@ -168,9 +169,11 @@ def _predict_positive_probability(model: Any, features: np.ndarray) -> np.ndarra
         return np.asarray(model.predict_proba(features)[:, 1], dtype=np.float64)
 
 
-def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+def _read_jsonl(path: Path) -> Iterator[dict[str, Any]]:
     with path.open(encoding="utf-8") as stream:
-        return [json.loads(line) for line in stream if line.strip()]
+        for line in stream:
+            if line.strip():
+                yield json.loads(line)
 
 
 def _rank_features(record: dict[str, Any]) -> dict[int, tuple[float, float]]:
@@ -327,23 +330,6 @@ def build_ltr_examples(
     ``include_reference_features`` only to reproduce historical schemas/models
     with 15/41/61/69 columns. Train and inference must use the same names/order.
     """
-    if feature_schema not in {
-        "base_v1",
-        "enhanced_v1",
-        "enhanced_v2",
-        "enhanced_v3",
-    }:
-        raise ValueError(
-            "feature_schema must be 'base_v1', 'enhanced_v1', "
-            "'enhanced_v2', or 'enhanced_v3'"
-        )
-    if feature_schema == "enhanced_v3" and static_article_features is None:
-        raise ValueError("enhanced_v3 requires static_article_features")
-    static_features = (
-        _load_static_article_features(static_article_features)
-        if feature_schema == "enhanced_v3" and static_article_features is not None
-        else {}
-    )
     result_dir = Path(result_dir)
     required = {
         "predictions": result_dir / f"{prefix}predictions.jsonl",
@@ -355,21 +341,58 @@ def build_ltr_examples(
     missing = [str(path) for path in required.values() if not path.is_file()]
     if missing:
         raise FileNotFoundError(f"Missing LTR artifacts: {missing}")
+    static_features = (
+        _load_static_article_features(static_article_features)
+        if feature_schema == "enhanced_v3" and static_article_features is not None
+        else None
+    )
+    return build_ltr_examples_from_records(
+        queries,
+        prediction_rows=_read_jsonl(required["predictions"]),
+        first_stage_rows=_read_jsonl(required["first_stage"]),
+        component_rows=_read_jsonl(required["components"]),
+        chunk_rows=_read_jsonl(required["chunks"]),
+        feature_schema=feature_schema,
+        static_features=static_features,
+        reference_provenance=_load_reference_provenance(feedback_path) if include_reference_features else None,
+        include_reference_features=include_reference_features,
+    )
+
+
+def build_ltr_examples_from_records(
+    queries: Sequence[Query],
+    *,
+    prediction_rows: Iterable[dict[str, Any]],
+    first_stage_rows: Iterable[dict[str, Any]],
+    component_rows: Iterable[dict[str, Any]],
+    chunk_rows: Iterable[dict[str, Any]],
+    feature_schema: str = "enhanced_v1",
+    static_features: dict[int, dict[str, float]] | None = None,
+    reference_provenance: dict[tuple[int, int], dict[str, Any]] | None = None,
+    include_reference_features: bool = False,
+) -> dict[str, Any]:
+    """Build the same feature matrix from already loaded or live ranking records."""
+    if feature_schema not in {"base_v1", "enhanced_v1", "enhanced_v2", "enhanced_v3"}:
+        raise ValueError(
+            "feature_schema must be 'base_v1', 'enhanced_v1', "
+            "'enhanced_v2', or 'enhanced_v3'"
+        )
+    if feature_schema == "enhanced_v3" and not static_features:
+        raise ValueError("enhanced_v3 requires static_article_features")
+    static_features = static_features or {}
+    reference_provenance = (reference_provenance or {}) if include_reference_features else {}
 
     query_by_qid = {query.qid: query for query in queries}
-    predictions = {int(row["qid"]): row for row in _read_jsonl(required["predictions"])}
-    first_stage = {
-        int(row["qid"]): _rank_features(row)
-        for row in _read_jsonl(required["first_stage"])
-    }
+    predictions = {int(row["qid"]): row for row in prediction_rows}
+    first_stage = {int(row["qid"]): _rank_features(row) for row in first_stage_rows}
     components: dict[int, dict[str, dict[int, tuple[float, float]]]] = {}
-    for row in _read_jsonl(required["components"]):
+    for row in component_rows:
         components[int(row["qid"])] = {
             name: _rank_features(payload)
             for name, payload in row["components"].items()
         }
     chunks: dict[int, dict[int, dict[str, float]]] = {}
-    for row in _read_jsonl(required["chunks"]):
+    for row in chunk_rows:
         by_aid: defaultdict[int, list[tuple[int, dict[str, Any]]]] = defaultdict(list)
         for rank, chunk in enumerate(row["chunks"], start=1):
             if feature_schema in {"enhanced_v2", "enhanced_v3"}:
@@ -421,10 +444,6 @@ def build_ltr_examples(
             }
             for aid, values in by_aid.items()
         }
-    reference_provenance = (
-        _load_reference_provenance(feedback_path) if include_reference_features else {}
-    )
-
     expected_qids = set(query_by_qid)
     for name, mapping in (
         ("predictions", predictions),

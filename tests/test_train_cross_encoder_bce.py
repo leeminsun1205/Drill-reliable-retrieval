@@ -1,15 +1,10 @@
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
 
-SCRIPT_PATH = Path(__file__).parents[1] / "scripts" / "train_cross_encoder_bce.py"
-SPEC = importlib.util.spec_from_file_location("train_cross_encoder_bce", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+from drill_ir.reranking import train_cross_encoder as MODULE
 
 
 def _write_jsonl(path: Path, rows: list[dict[str, object]]) -> None:

@@ -120,7 +120,7 @@ on the raw corpus, set `DRILL_CITATION_CORPUS_PATH` to the enriched Parquet and
 document/article mapping across both files before joining labels by `aid`.
 Cache fingerprint checks validate the actual indexed text and ID order. The
 archive SHA-256 identifies its extracted artifact directory.
-[Demo setup](../demo/web/README.md)
+[Demo setup](../demo/README.md)
 
 The chat terminal event includes server `timing` in milliseconds. It records
 scope, rewrite, clarification, retrieval, generation and suggestions. The
@@ -161,12 +161,75 @@ for this phase. The Python suite passed 308 tests and 14 subtests with a
 test-only periodic event-loop wakeup for the local sandbox. The frontend tests
 and production build also passed.
 
+## Verify the in-memory LTR path
+
+The online adapter supplies live ranking records directly to the shared
+feature builder. The offline artifact wrapper reads the same inputs from
+JSONL. Verification used the selected checkpoint-1234 archive and its 438
+dev queries. The original JSONL builder, current JSONL wrapper and current
+in-memory builder run one query at a time produced identical feature names,
+matrix values, labels, rankings and ID alignment for all 18,468 article rows
+in both 57- and 61-feature schemas. LightGBM 4.7.0 with the archive's 61-feature
+model produced identical scores, ranked IDs and Multiclass–Ridge selections.
+This verification replays saved candidates. Latency with live GPU retrieval
+requires the deployed models.
+[Baseline replay inputs](#replay-the-selected-baseline-and-profile-chat)
+
+## Run the grounded RAG demo
+
+The existing FastAPI/React entry point uses the Phase 3 answer pipeline with
+the frozen retrieval and reranking artifacts. Follow the [demo setup](../demo/README.md)
+for model mounts, corpus and frontend. Configure the generation provider with
+`OPENAI_MODEL`, `OPENAI_API_KEY` and optional `OPENAI_BASE_URL`. The adapter
+calls a streaming Chat Completions endpoint that supports `max_tokens` and a
+terminal `stop` finish reason. Use a server and model that implement this
+contract. Existing scope, rewrite and suggestion calls use the same provider
+environment variables.
+
+| Environment variable | Default | Behavior |
+| --- | ---: | --- |
+| `DRILL_RAG_CONTEXT_TOKENS` | 8192 | Combined input and output budget. Set this within the provider's configured context window. |
+| `DRILL_RAG_OUTPUT_TOKENS` | 768 | Reserved for output and sent as `max_tokens`. |
+| `DRILL_RAG_TIMEOUT_SECONDS` | 45 | Generation SDK I/O timeout and a wall-clock deadline checked as stream events arrive. Automatic SDK retries are disabled. |
+
+Input packing uses a conservative UTF-8 byte-based estimate with fixed
+chat-template overhead. The estimate covers system instructions, question,
+standalone rewrite, labels, evidence and complete history turns. Evidence is
+packed in final ranking order, then recent history is included if it fits.
+The server reports the estimate as `estimated_input_tokens`.
+
+FastAPI emits `evidence` with the text that goes to the model, `chunk_id` when
+available and zero-based, half-open Unicode character offsets from the indexed
+article. The terminal event reports `citations` with quote offsets or a
+machine-readable abstention `reason`. A provider failure produces `error`.
+The provider streams internally and the server releases one checked answer
+delta after verifying the citations. Status and evidence still arrive as
+NDJSON events while generation runs. `provider_first_delta_ms` measures the
+first model text seen by the adapter. `generation_first_delta_ms` measures
+the first verified answer released to the frontend.
+
+For a local packaging smoke with a simulated provider and validated quote,
+run the existing `docker compose up --build smoke` entry point. For live
+retrieval, mount the selected checkpoint and matching index inputs. Treat
+synthetic smoke results as a contract check. Quality, citation coverage and
+live end-to-end latency require runs on that deployment.
+
+Phase 3 verification passed 321 Python tests and 14 subtests with the same
+test-only event-loop wakeup, an in-process smoke of the FastAPI packaging app,
+the frontend tests and the production build.
+
+The 2026-12-04 real-provider smoke reached the local Ollama OpenAI-compatible
+endpoint with `llama3.2:1b`. The initial model load reported 1.3 GiB required
+with 1.2 GiB available. A retry with a smaller context began loading weights
+and exceeded the 85-second smoke limit. Both runs ended before any generated
+text was observed. Provider success and live latency remain unmeasured.
+
 ## Kaggle setup
 
 ### FastAPI + React legal QA demo (default, 2026-11-07)
 
 Use `notebooks/demo/kaggle_fastapi_legal_qa.ipynb` and
-`demo/web/README.md`. React/TypeScript is built with `npm ci` and
+`demo/README.md`. React/TypeScript is built with `npm ci` and
 `npm run build`; FastAPI serves the build and streamed `/api/chat` responses
 through one Ngrok tunnel on port 8501. Node.js >=20.19 or >=22.12 with npm is
 used when available; otherwise the launcher bootstraps pinned Node.js 22.16.0
@@ -174,19 +237,26 @@ with archive checksum verification. Python dependencies are in `.[dense,vietname
 The notebook waits for model readiness before exposing the tunnel; keep the
 Kaggle session alive. This remains temporary demo hosting.
 
-Reusable adapters now live in `src/drill_ir/demo/`. The original Streamlit
-modules forward imports to these adapters. The pipeline, artifact checks,
-CPU dense query encoders and T4 reranking behavior are preserved. Run exactly
-one Uvicorn worker to load the models once; overlapping chat requests return
-429. Conversation history is now saved in browser localStorage; see the
-interactive workspace update below. Streaming
-answers and full retrieved evidence, including article IDs and scores, are
-retained. No model training or new retrieval measurements accompany this
-migration. See the demo README for endpoints, setup, and limitations.
+The backend lives in `src/drill_ir/demo/` and serves the React build from
+`demo/dist`. Run one Uvicorn worker to load models once. Overlapping chat
+requests receive HTTP 429. The Kaggle preflight and web process resolve the
+same extracted artifact directory using the archive SHA-256. See the demo
+README for endpoints, setup and limitations.
 
-Local validation: four API contract tests passed with injected retrieval and
-answer providers (no GPU/model/API calls); both launcher notebooks passed
-Python cell syntax checks. `npm ci` from the saved lockfile and
+The current default runtime directory is `/kaggle/working/drill_legal_qa`.
+`DRILL_WORK_ROOT` can point to a previously prepared cache directory. Update
+an existing Kaggle checkout to the target revision before running the new
+launcher so it can find `demo/package.json`.
+
+After moving the web application to `demo/`, local verification passed 321
+Python tests and 14 subtests, frontend tests and the Vite build. The Docker
+smoke profile served the frontend, reported readiness and returned a citation
+from simulated generation. The maintained Kaggle training, submission and
+web launchers passed cell syntax and repository path checks. Live GPU
+training and inference still require a run with the attached Kaggle inputs.
+
+The initial web migration passed API contract tests with injected retrieval
+and generation and validated the web launcher cell syntax. `npm ci` from the saved lockfile and
 `npm run build` passed (TypeScript checking and Vite production bundling). A
 TestClient smoke check served the actual built index/static assets, health,
 and streamed chat through FastAPI with an injected backend. The test stack
@@ -201,7 +271,7 @@ The repository Dockerfile builds React in a separate stage and serves it
 through one FastAPI process. Compose provides a CPU packaging smoke test
 with simulated providers, CPU inference and NVIDIA GPU inference.
 Corpus and model artifacts are mounted read-only, while an inference volume
-holds caches and extracted artifacts. See the [Docker demo instructions](../demo/web/README.md#docker).
+holds caches and extracted artifacts. See the [Docker demo instructions](../demo/README.md#docker).
 
 ### LangGraph demo prototype
 
@@ -262,8 +332,7 @@ and retrieval backends. These verify routing, fixed replies, no retrieval on
 blocked messages, and existing streaming/error behavior. They do not measure
 semantic classification accuracy or resistance to adversarial instructions.
 Live classification, provider compatibility and false refusal rates remain
-unmeasured. The legacy Streamlit UI does not run this new pre-retrieval router;
-the default FastAPI demo does. Research scripts and metrics are unaffected.
+unmeasured. The FastAPI demo applies this router before retrieval.
 
 ### Five-turn conversation memory (2026-11-08)
 
@@ -281,14 +350,13 @@ question. The answer prompt receives the original question, history and current
 evidence, and explicitly forbids treating old answers as legal evidence.
 Resolution uses a 30-second timeout/no retries; empty or oversized output fails
 without silently falling back to an ambiguous query. No model is substituted.
-See `demo/web/README.md` for API limits and costs. These changes affect demo
+See `demo/README.md` for API limits and costs. These changes affect demo
 inference only; experimental scripts, split IDs and metrics remain unchanged.
 Validation: 29 demo contract tests passed with injected API/model responses,
 and TypeScript/Vite production build passed. Tests cover history bounds,
 session isolation, context routing, query resolution and answer-message
 construction; they do not measure live semantic accuracy or retrieval gains.
 The test stack retains the existing Starlette/httpx deprecation warning.
-The legacy Streamlit UI has no new memory.
 
 ### Interactive workspace, related questions and clarification (2026-11-08)
 
@@ -317,7 +385,7 @@ DRILL_DEMO_SUGGESTIONS=0. Both default to enabled in the demo only.
 
 Recognized provider model/auth/quota/timeout errors now produce actionable UI
 messages without exposing raw provider responses, keys, or filesystem paths.
-See `demo/web/README.md` for event fields, test commands and browser-storage
+See `demo/README.md` for event fields, test commands and browser-storage
 limits. Research experiments, data, split IDs and metrics are not modified.
 Validation: 40 Python demo contract tests and five frontend state tests passed.
 The TypeScript/Vite build passed. Chromium headless checks passed for
@@ -500,39 +568,7 @@ NDJSON, including unlocking controls and preserving the original error rather
 than incorrectly reporting manual stop during transport cleanup. Desktop/mobile
 regressions passed. No live Ngrok/provider validation was performed for this change.
 
-### Legacy Streamlit legal QA demo
-
-The original launcher requires the optional `streamlit` extra in addition to
-`demo`; it remains available for compatibility.
-
-
-The UI and interactive backend are in `demo/streamlit/`; the Kaggle launcher is
-`notebooks/demo/kaggle_streamlit_legal_qa.ipynb`. Its answer layer calls an
-OpenAI-compatible Chat Completions API only after retrieval returns evidence;
-the UI must not replace the project retriever or send the full corpus to the
-API. `pipeline_adapter.py` implements `search(question)` using the current
-fixed-window, reference-off, pool-50 pipeline and its saved model artifacts.
-It loads corpus indexes once, then runs the cross-encoder, 61-feature LightGBM,
-and Multiclass–Ridge selector per question. It verifies feature-schema and
-checkpoint/artifact compatibility and fails closed on mismatches.
-Because Streamlit keeps the backend alive between queries, its two dense query
-encoders run on CPU. The cross-encoder now chooses two GPUs, one GPU or CPU by free VRAM after
-first retrieval, with batch size 8; see the 2026-11-11 placement fix above. This keeps retrieval encoder
-weights off the GPUs and uses both T4s for reranking. The batch size is
-conservative after an earlier batch-256 OOM; startup and per-query memory
-snapshots are logged.
-
-The launcher installs `.[dense,vietnamese,ltr,demo]` and `pyngrok`. Attach the
-legal corpus, Harrier and E5 model inputs, the fine-tuning output containing
-checkpoint-1234, and the selected submission notebook's `*_complete_results.tar.gz`
-output. Retrieval caches are optional; if absent, the adapter builds them at
-startup under `/kaggle/working`. Store `GITHUB_TOKEN`, `OPENAI_API_KEY`, and
-`NGROK_AUTH_TOKEN` as separate Kaggle Secrets; set `OPENAI_MODEL` and optional
-`OPENAI_BASE_URL` as ordinary notebook configuration values. The API key is
-read by the app process, while the Ngrok token is used only by the notebook to
-expose port 8501. Never print either secret or include it in notebook output.
-The launcher clones the GitHub
-repository, so publish the current repo changes before running it in Kaggle.
+### Hugging Face authentication and retrieval setup
 
 For authenticated Hugging Face downloads, create a Kaggle Secret named
 `HF_TOKEN` using a read-only Hugging Face access token, then set it once near
@@ -579,7 +615,7 @@ Dense experiments require the optional model stack:
 
 ```bash
 !python -m pip install -e '.[dense]'
-!drill-run --config configs/dense.yaml \
+!python scripts/run_experiment.py --config configs/dense.yaml \
   --output-root /kaggle/working/results
 ```
 
@@ -1385,6 +1421,10 @@ corpus cache. Each run records cache hit/miss and embedding shape in
 
 ## Reranker fine-tuning on Kaggle
 
+For the selected checkpoint-1234 treatment, start with the scheduler-five
+training notebook in the [maintained notebook index](../notebooks/README.md#start-here).
+The three-epoch scheduler notebook below is a matched control.
+
 For the matched fixed-window/reference-off follow-up, run
 `notebooks/training/kaggle_finetune_reranker_fixed_refoff_3epochs.ipynb` on a
 Kaggle T4x2 image. Attach `WeDev-VLSP`, the Vietnamese reranker warm start,
@@ -1799,7 +1839,7 @@ uploading a verified dense cache archive. Set only `DENSE_TARGET` from 1 through
 7 according to the notebook's model table. The notebook discovers either an
 expanded cache dataset or `retrieval_cache_<slug>.tar`, extracts archives under
 Kaggle working storage, and runs `scripts/run_experiment.py` with
-`configs/dense_screening.yaml`. `require_hit=true` prevents an accidental full
+`configs/archive/dense_screening.yaml`. `require_hit=true` prevents an accidental full
 corpus re-encoding when the archive, corpus, model prefix, or chunk protocol is
 wrong.
 

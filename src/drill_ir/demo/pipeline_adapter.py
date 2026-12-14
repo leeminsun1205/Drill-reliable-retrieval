@@ -14,14 +14,13 @@ import json
 import os
 from pathlib import Path
 import tarfile
-import tempfile
 import time
 from typing import Any
 
 import numpy as np
 
 from drill_ir.analysis.cardinality_confirmatory import apply_confirmatory_case
-from drill_ir.analysis.ltr import REFERENCE_FEATURE_NAMES, build_ltr_examples
+from drill_ir.analysis.ltr import REFERENCE_FEATURE_NAMES, build_ltr_examples_from_records
 from drill_ir.data import iter_articles
 from drill_ir.data.models import Query
 from drill_ir.reranking import build_reranker
@@ -38,7 +37,7 @@ from drill_ir.demo.timing import ChatTiming
 
 ARTIFACT_GLOB = "*pool50_fixed448_refoff_epoch1_ckpt1234*complete_results.tar.gz"
 INPUT_ROOT = Path(os.environ.get("DRILL_INPUT_ROOT") or "/kaggle/input")
-WORK_ROOT = Path(os.environ.get("DRILL_WORK_ROOT") or "/kaggle/working/drill_streamlit_demo")
+WORK_ROOT = Path(os.environ.get("DRILL_WORK_ROOT") or "/kaggle/working/drill_legal_qa")
 
 
 def _unique_file(pattern: str, *, root: Path = INPUT_ROOT) -> Path:
@@ -131,18 +130,16 @@ def _resolve_retrieval_cache(slug: str) -> tuple[Path, bool]:
     return WORK_ROOT / "caches" / slug, False
 
 
-def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
-    with path.open("w", encoding="utf-8") as stream:
-        for record in records:
-            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def _artifact_directory(archive_path: Path) -> Path:
+    return WORK_ROOT / "complete_results" / _sha256(archive_path)
 
 
 def _log_cuda_memory(torch: Any, stage: str) -> None:
@@ -323,8 +320,7 @@ class FixedWindowPool50Backend:
             raise FileNotFoundError(f"VnCoreNLP JAR not found: {jar}")
 
         WORK_ROOT.mkdir(parents=True, exist_ok=True)
-        archive_sha256 = _sha256(archive_path)
-        self.artifact_root = WORK_ROOT / "complete_results" / archive_sha256
+        self.artifact_root = _artifact_directory(archive_path)
         artifacts = _load_artifacts(archive_path, self.artifact_root, checkpoint)
         config = artifacts.config
         dense_search_devices = pin_dense_search_to_cpu(config["retrieval"])
@@ -423,7 +419,7 @@ class FixedWindowPool50Backend:
             "demo_corpus": str(corpus_path),
             "citation_corpus": citation_path or str(corpus_path),
             "complete_results_archive": str(archive_path),
-            "complete_results_sha256": archive_sha256,
+            "complete_results_sha256": self.artifact_root.name,
             "checkpoint": str(checkpoint),
             "harrier": str(harrier),
             "e5": str(e5),
@@ -497,66 +493,65 @@ class FixedWindowPool50Backend:
             return []
 
         ltr_started = time.monotonic()
-        with tempfile.TemporaryDirectory(prefix="drill-query-") as temporary:
-            run_dir = Path(temporary)
-            _write_jsonl(run_dir / "predictions.jsonl", [{
-                "qid": query.qid,
-                "retrieved_aids": list(reranked[0].aids),
-                "scores": list(reranked[0].scores),
-            }])
-            _write_jsonl(run_dir / "first_stage_predictions.jsonl", [{
-                "qid": query.qid,
-                "retrieved_aids": list(first_stage[0].aids),
-                "scores": list(first_stage[0].scores),
-            }])
-            component_record = {"qid": query.qid, "components": {}}
-            for component, results in component_results.items():
-                result = results[0]
-                component_record["components"][component] = {
-                    "retrieved_aids": list(result.aids), "scores": list(result.scores)
-                }
-            _write_jsonl(run_dir / "component_rankings.jsonl", [component_record])
+        component_record = {"qid": query.qid, "components": {}}
+        for component, results in component_results.items():
+            result = results[0]
+            component_record["components"][component] = {
+                "retrieved_aids": list(result.aids), "scores": list(result.scores)
+            }
 
-            chunk_result = candidates[0]
-            if len(chunk_scores) > len(chunk_result.chunks):
-                raise RuntimeError("Cross-encoder scores do not align with retrieved chunks")
-            chunk_records = []
-            for chunk, fusion_score, reranker_score in zip(
-                chunk_result.chunks[:len(chunk_scores)],
-                chunk_result.scores[:len(chunk_scores)],
-                chunk_scores,
-                strict=True,
-            ):
-                chunk_records.append({
-                    "chunk_id": chunk.chunk_id,
-                    "aid": chunk.aid,
-                    "chunk_index": chunk.chunk_index,
-                    "chunk_type": chunk.chunk_type,
-                    "char_start": chunk.char_start,
-                    "char_end": chunk.char_end,
-                    "token_count": chunk.token_count,
-                    "fusion_score": fusion_score,
-                    "reranker_score": reranker_score,
-                    **chunk_pair_features(text, chunk.text),
-                })
-            _write_jsonl(run_dir / "reranker_chunk_candidates.jsonl", [{"qid": query.qid, "chunks": chunk_records}])
+        chunk_result = candidates[0]
+        if len(chunk_scores) > len(chunk_result.chunks):
+            raise RuntimeError("Cross-encoder scores do not align with retrieved chunks")
+        chunk_records = []
+        best_chunks = {}
+        for chunk, fusion_score, reranker_score in zip(
+            chunk_result.chunks[:len(chunk_scores)],
+            chunk_result.scores[:len(chunk_scores)],
+            chunk_scores,
+            strict=True,
+        ):
+            previous = best_chunks.get(chunk.aid)
+            if previous is None or reranker_score > previous[0]:
+                best_chunks[chunk.aid] = (reranker_score, chunk)
+            chunk_records.append({
+                "chunk_id": chunk.chunk_id,
+                "aid": chunk.aid,
+                "chunk_index": chunk.chunk_index,
+                "chunk_type": chunk.chunk_type,
+                "char_start": chunk.char_start,
+                "char_end": chunk.char_end,
+                "token_count": chunk.token_count,
+                "fusion_score": fusion_score,
+                "reranker_score": reranker_score,
+                **chunk_pair_features(text, chunk.text),
+            })
 
-            examples = build_ltr_examples(
-                run_dir, [query], feature_schema="enhanced_v2",
-                include_reference_features=bool(
-                    set(self._artifacts.lightgbm_feature_names) & set(REFERENCE_FEATURE_NAMES)
-                ),
+        examples = build_ltr_examples_from_records(
+            [query],
+            prediction_rows=[{
+                "qid": query.qid, "retrieved_aids": list(reranked[0].aids), "scores": list(reranked[0].scores),
+            }],
+            first_stage_rows=[{
+                "qid": query.qid, "retrieved_aids": list(first_stage[0].aids), "scores": list(first_stage[0].scores),
+            }],
+            component_rows=[component_record],
+            chunk_rows=[{"qid": query.qid, "chunks": chunk_records}],
+            feature_schema="enhanced_v2",
+            include_reference_features=bool(
+                set(self._artifacts.lightgbm_feature_names) & set(REFERENCE_FEATURE_NAMES)
+            ),
+        )
+        if tuple(examples["feature_names"]) != self._artifacts.lightgbm_feature_names:
+            raise RuntimeError(
+                "Runtime LightGBM feature order differs from the trained model: "
+                f"runtime={len(examples['feature_names'])}, "
+                f"model={len(self._artifacts.lightgbm_feature_names)}"
             )
-            if tuple(examples["feature_names"]) != self._artifacts.lightgbm_feature_names:
-                raise RuntimeError(
-                    "Runtime LightGBM feature order differs from the trained model: "
-                    f"runtime={len(examples['feature_names'])}, "
-                    f"model={len(self._artifacts.lightgbm_feature_names)}"
-                )
-            lgbm_scores = np.asarray(
-                self._artifacts.lightgbm_model.predict(examples["features"]),
-                dtype=np.float64,
-            )
+        lgbm_scores = np.asarray(
+            self._artifacts.lightgbm_model.predict(examples["features"]),
+            dtype=np.float64,
+        )
         timing.record("lightgbm_and_features", ltr_started)
 
         selection_started = time.monotonic()
@@ -582,6 +577,9 @@ class FixedWindowPool50Backend:
             if article is None:
                 raise KeyError(f"Selected aid is absent from the indexed corpus: {aid}")
             metadata = self.citation_metadata[article.aid]
+            _, chunk = best_chunks[article.aid]
+            if article.text[chunk.char_start:chunk.char_end] != chunk.text:
+                raise ValueError("The selected evidence chunk does not match its corpus span")
             evidence.append(Evidence(
                 aid=str(article.aid),
                 text=article.text,
@@ -592,6 +590,9 @@ class FixedWindowPool50Backend:
                 article_number=metadata.article_number,
                 article_title=metadata.article_title,
                 is_draft=metadata.is_draft,
+                chunk_id=chunk.chunk_id,
+                chunk_start=chunk.char_start,
+                chunk_end=chunk.char_end,
             ))
         return evidence
 
@@ -601,5 +602,5 @@ class FixedWindowPool50Backend:
 
 
 def create_backend() -> FixedWindowPool50Backend:
-    """Factory consumed by Streamlit's `DRILL_RETRIEVER_FACTORY`."""
+    """Create the retrieval backend selected by `DRILL_RETRIEVER_FACTORY`."""
     return FixedWindowPool50Backend()

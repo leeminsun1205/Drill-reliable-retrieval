@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import logging
 import os
@@ -24,6 +24,9 @@ from drill_ir.demo.memory import HistoryTurn, MAX_HISTORY_TURNS, resolve_questio
 
 from drill_ir.demo.interaction import clarify_question, related_questions, error_message
 from drill_ir.demo.timing import ChatTiming
+from drill_ir.rag.context import ContextBudget
+from drill_ir.rag.legal_qa import complete_legal_answer
+from drill_ir.rag.provider import GenerationProvider, OpenAICompatibleProvider
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +45,13 @@ class ChatRequest(BaseModel):
 
 
 def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
+               provider_factory: Callable[[], GenerationProvider] = OpenAICompatibleProvider.from_env,
+               context_budget: ContextBudget | None = None,
                static_dir: Path | None = None, scope_classifier: Callable = classify_question,
                question_resolver: Callable = resolve_question,
                clarification_checker: Callable = clarify_question,
                suggestion_generator: Callable = related_questions) -> FastAPI:
-    """Injection points allow contract tests without GPUs or external API calls."""
+    """Use provider_factory for grounded generation and answer_stream for legacy test fixtures."""
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.backend = None
@@ -80,7 +85,7 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
             with timing.measure('scope'):
                 intent = Intent(scope_classifier(payload.question, payload.history))
         except Exception as error:
-            logger.exception('Demo scope classification failed')
+            logger.warning('Demo scope classification failed (%s)', type(error).__name__)
             raise HTTPException(503, error_message(error, 'scope')) from None
         if intent in DIRECT_REPLIES:
             events = [
@@ -103,9 +108,9 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
             def event(event_type, **data):
                 return json.dumps({'type': event_type, **data}, ensure_ascii=False) + '\n'
 
-            def done(kind):
+            def done(kind, **details):
                 profile = timing.snapshot()
-                return event('done', kind=kind, elapsed_ms=round(profile['total_ms']), timing=profile)
+                return event('done', kind=kind, elapsed_ms=round(profile['total_ms']), timing=profile, **details)
 
             stage = 'context'
             try:
@@ -130,32 +135,58 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
                         else app.state.backend.search(search_question)
                     )
                     evidence = [normalize_evidence(item) for item in found]
-                yield event('evidence', evidence=[asdict(item) for item in evidence])
+                packed = None
+                if answer_stream is None:
+                    from drill_ir.demo.answering import prepare_answer
+                    stage = 'context'
+                    with timing.measure('context'):
+                        packed = prepare_answer(
+                            payload.question, evidence, payload.history,
+                            standalone_question=search_question, budget=context_budget,
+                        )
+                    yield event('evidence', evidence=[span.to_dict() for span in packed.evidence],
+                                estimated_input_tokens=packed.estimated_input_tokens, dropped_aids=packed.dropped_aids)
+                else:
+                    yield event('evidence', evidence=[asdict(item) for item in evidence])
                 stage = 'answer'
                 yield event('status', message='Đang soạn câu trả lời…', stage='answer')
-                stream = answer_stream
-                if stream is None:
-                    from drill_ir.demo.answering import stream_answer
-                    stream = stream_answer
                 answer_parts = []
+                details = {}
+                kind = 'answer' if evidence else 'no_evidence'
                 with timing.measure('generation') as generation_started:
-                    for piece in stream(payload.question, evidence, payload.history):
-                        if piece and evidence:
+                    if packed is None:
+                        for piece in answer_stream(payload.question, evidence, payload.history):
+                            if piece and evidence:
+                                timing.mark_answer_delta(generation_started)
+                            answer_parts.append(piece)
+                            yield event('delta', text=piece)
+                    else:
+                        answer = complete_legal_answer(
+                            packed, provider_factory,
+                            on_first_delta=lambda: timing.mark_provider_delta(generation_started),
+                        )
+                        if answer.reason and kind == 'answer':
+                            kind = 'insufficient_evidence'
+                        details = {'citations': [asdict(citation) for citation in answer.citations]}
+                        if answer.reason:
+                            details['reason'] = answer.reason
+                        else:
                             timing.mark_answer_delta(generation_started)
-                        answer_parts.append(piece)
-                        yield event('delta', text=piece)
-                if evidence:
+                        answer_parts.append(answer.text)
+                        yield event('delta', text=answer.text)
+                        evidence = [replace(span.source, text=span.text) for span in packed.evidence]
+                if kind == 'answer':
                     yield event('status', message='Đang gợi ý câu hỏi liên quan…', stage='suggestions')
                     try:
                         with timing.measure('suggestions'):
                             suggestions = suggestion_generator(payload.question, ''.join(answer_parts), evidence)
                         yield event('suggestions', questions=suggestions)
-                    except Exception:
-                        logger.exception('Related question generation failed')
+                    except Exception as error:
+                        logger.warning('Related question generation failed (%s)', type(error).__name__)
                         yield event('warning', message='Chưa tạo được câu hỏi gợi ý; bạn vẫn có thể hỏi tiếp.')
-                yield done('answer' if evidence else 'no_evidence')
+                yield done(kind, **details)
             except Exception as error:
-                logger.exception('Demo request failed at %s', stage)
+                logger.warning('Demo request failed at %s (%s)', stage, type(error).__name__)
                 yield event('error', message=error_message(error, stage), timing=timing.snapshot())
 
         iterator = events()
@@ -177,7 +208,7 @@ def create_app(*, backend_factory: Callable = load_backend, answer_stream=None,
             'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no',
         })
 
-    frontend = static_dir or Path(os.environ.get('DRILL_WEB_DIST', 'demo/web/dist'))
+    frontend = static_dir or Path(os.environ.get('DRILL_WEB_DIST', 'demo/dist'))
     if (frontend / 'index.html').is_file():
         app.mount('/', StaticFiles(directory=frontend, html=True), name='frontend')
     return app

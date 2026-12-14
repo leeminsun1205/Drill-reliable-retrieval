@@ -1,4 +1,4 @@
-"""CUDA lifecycle diagnostics and deterministic stage-boundary cleanup."""
+"""Model-device resolution, runtime diagnostics, and stage-boundary cleanup."""
 
 from __future__ import annotations
 
@@ -12,6 +12,20 @@ import threading
 import time
 from contextlib import contextmanager
 from typing import Any
+
+
+def resolve_model_devices(runtime: dict[str, Any]) -> str | list[str]:
+    accelerator = runtime.get("accelerator", "auto")
+    devices = runtime.get("devices", "auto")
+    if accelerator == "cpu":
+        return "cpu"
+    if devices == "auto":
+        return "auto"
+    if isinstance(devices, bool) or not isinstance(devices, int) or devices <= 0:
+        raise ValueError("runtime.devices must be 'auto' or a positive integer")
+    if accelerator not in {"auto", "cuda"}:
+        raise ValueError("runtime.accelerator must be 'auto', 'cpu', or 'cuda'")
+    return [f"cuda:{index}" for index in range(devices)] if devices > 1 else "cuda:0"
 
 
 @contextmanager

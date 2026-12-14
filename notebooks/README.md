@@ -4,7 +4,22 @@ Notebooks are grouped by research stage. Paths describe responsibility, not a
 separate implementation: reusable pipeline logic remains in `src/drill_ir/`
 and `scripts/`.
 
-## Current workflow
+## Start here
+
+| Task | Maintained launcher |
+| --- | --- |
+| Build matching retrieval caches | [Build retrieval cache](preparation/kaggle_build_retrieval_cache.ipynb) |
+| Prepare a train-only handoff | [Prepare fixed-window training handoff](preparation/kaggle_prepare_fixed448_train_handoff.ipynb) |
+| Fine-tune the checkpoint-1234 treatment | [Fixed-window 3-epoch run with a 5-epoch scheduler](training/kaggle_finetune_reranker_fixed_refoff_3epochs_sched5.ipynb) |
+| Evaluate the selected baseline and package submissions | [Checkpoint-1234 Multiclass–Ridge](submission/kaggle_pool50_fixed448_refoff_epoch1_ckpt1234_multiclass_ridge_submission.ipynb) |
+| Run legal QA | [FastAPI + React demo](demo/kaggle_fastapi_legal_qa.ipynb) |
+
+Directory names describe the notebook's role. Outside `archive/` there are
+also matched controls, older checkpoint comparisons, diagnostics, deferred
+training and transitional launchers. Use the table above for the current
+end-to-end workflow and the [execution guide](../docs/execution.md) for inputs.
+
+## Experiments and supporting workflows
 
 ### `preparation/`
 
@@ -47,7 +62,9 @@ and `scripts/`.
 
 - `kaggle_pool50_epoch1_lightgbm_submission.ipynb`: historical public/private
   inference for pool 50, checkpoint 1208, `enhanced_v2`, and score-gap policy,
-  with fixed-top-2 and threshold controls.
+  with fixed-top-2 and threshold controls. Use this `submission/` path to
+  reproduce the workflow. The former root-level variant is preserved in
+  [`archive/submission/`](archive/submission/kaggle_pool50_epoch1_lightgbm_submission_root_snapshot.ipynb).
 - `kaggle_pool50_epoch4_lightgbm_submission.ipynb` and
   `kaggle_pool50_epoch5_lightgbm_submission.ipynb`: matched checkpoint controls
   for checkpoints 4842 and 6054. Each one regenerates its own development
@@ -100,12 +117,9 @@ and `scripts/`.
 
 ### `demo/`
 
-- `kaggle_streamlit_legal_qa.ipynb`: installs and launches the Streamlit UI,
-  reads OpenAI and Ngrok credentials from separate Kaggle Secrets, and exposes
-  port 8501. It attaches the legal corpus, Harrier/E5 models, checkpoint-1234
-  training output, and the current submission's complete-results archive;
-  `demo/streamlit/pipeline_adapter.py` serves the frozen retrieval, reranking,
-  LightGBM, and Multiclass–Ridge pipeline per question.
+- [`kaggle_fastapi_legal_qa.ipynb`](demo/kaggle_fastapi_legal_qa.ipynb) builds
+  React from `demo/` and serves it through FastAPI and one Ngrok tunnel.
+  [Web setup](../demo/README.md)
 
 ## Non-primary notebooks
 
@@ -139,8 +153,3 @@ not recommended entry points.
 - Kaggle outputs, caches, checkpoints, and raw data do not belong here.
 - A new reportable notebook should go under the stage it evaluates; a thin
   preparation utility should go under `preparation/`.
-
-The default interactive demo is `demo/kaggle_fastapi_legal_qa.ipynb`
-(FastAPI + React, one Ngrok tunnel). The Streamlit notebook is legacy; install
-the additional `streamlit` extra when using it. Shared adapters now live in
-`src/drill_ir/demo/`; see `demo/web/README.md`.

@@ -1,0 +1,699 @@
+\documentclass[aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+\usepackage{fontspec}
+\usepackage[vietnamese]{babel}
+\usepackage{booktabs,graphicx,tikz,amsmath,colortbl}
+\usepackage{tcolorbox}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shadows}
+\setmainfont{Noto Sans}
+\definecolor{Navy}{HTML}{172554}
+\definecolor{Blue}{HTML}{3157A4}
+\definecolor{Teal}{HTML}{0F766E}
+\definecolor{Amber}{HTML}{B45309}
+\definecolor{Rose}{HTML}{BE123C}
+\definecolor{PaleBlue}{HTML}{EAF0FF}
+\definecolor{PaleTeal}{HTML}{E6F5F2}
+\definecolor{PaleAmber}{HTML}{FFF4DD}
+\setbeamercolor{structure}{fg=Blue}
+\setbeamercolor{block title}{fg=white,bg=Blue}
+\setbeamercolor{block body}{fg=black,bg=PaleBlue}
+\setbeamercolor{block title alerted}{fg=white,bg=Rose}
+\setbeamercolor{block body alerted}{fg=black,bg=Rose!8}
+\setbeamercolor{block title example}{fg=white,bg=Teal}
+\setbeamercolor{block body example}{fg=black,bg=PaleTeal}
+\setbeamerfont{institute}{size=\large}
+\setbeamerfont{author}{size=\normalsize}
+\setbeamerfont{title}{size=\Large,series=\bfseries}
+\setbeamerfont{frametitle}{series=\bfseries}
+\newcommand{\tableRemark}[1]{\par\vspace{3mm}{\centering\small\color{Teal}#1\par}}
+\newcounter{slidetable}
+\newcommand{\slideTableCaption}[1]{\refstepcounter{slidetable}\par\vspace{-2.5mm}\centering{\small\textbf{Bảng \theslidetable. #1}}\par\vspace{1.5mm}}
+\title[VLSP 2025 DRiLL]{Đánh giá và cải tiến truy xuất bằng chứng pháp lý cho hỏi đáp pháp luật Việt Nam}
+\subtitle{Nghiên cứu trên VLSP 2025 DRiLL}
+\author[Nhóm 18]{\textbf{Nhóm 18}\\[2mm] Lê Minh Nhựt -- 26848158\\ Phan Văn Thắng -- 26848203\\ Phan Tiến -- 26848224}
+\institute[]{Giảng viên hướng dẫn\\[1mm]\textbf{TS. Hà Minh Tân}}
+\date{Báo cáo đồ án}
+\logo{\includegraphics[height=0.85cm]{assets/images/uit-logo.png}}
+\setbeamertemplate{navigation symbols}{}
+
+% Flat rounded frames, matching the LightGBM diagram; scoped to box styling.
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\tcbset{drillframe/.style={boxrule=0.5pt,arc=4pt,boxsep=0mm,
+ left=1.5mm,right=1.5mm,top=0.8mm,bottom=0.8mm,
+ toptitle=1mm,bottomtitle=0.5mm,titlerule=0pt,
+ fonttitle=\fontsize{10.5}{12.5}\selectfont\bfseries,before skip=1.5mm,after skip=1.5mm}}
+\setbeamertemplate{block begin}{\begin{tcolorbox}[drillframe,
+ colframe=Blue!55,colback=PaleBlue,colbacktitle=PaleBlue,
+ coltitle=Blue,title={\insertblocktitle}]}
+\setbeamertemplate{block end}{\end{tcolorbox}}
+\setbeamertemplate{block example begin}{\begin{tcolorbox}[drillframe,
+ colframe=Teal!55,colback=PaleTeal,colbacktitle=PaleTeal,
+ coltitle=Teal,title={\insertblocktitle}]}
+\setbeamertemplate{block example end}{\end{tcolorbox}}
+\setbeamertemplate{block alerted begin}{\begin{tcolorbox}[drillframe,
+ colframe=Blue!55,colback=PaleBlue,colbacktitle=PaleBlue,
+ coltitle=Blue,title={\insertblocktitle}]}
+\setbeamertemplate{block alerted end}{\end{tcolorbox}}
+\renewcommand{\fcolorbox}[3]{\tikz[baseline=(drillbox.base)]{
+ \node[draw=#1!55,fill=#2,rounded corners=4pt,line width=0.5pt,
+ inner sep=\fboxsep,outer sep=0pt] (drillbox) {#3};}}
+
+\begin{document}
+\frame{\vspace{-8pt}\titlepage}
+
+\AtBeginSection[]{
+\begin{frame}[plain]
+\begin{tikzpicture}[remember picture,overlay]
+\fill[Navy] (current page.south west) rectangle (current page.north east);
+\fill[Blue] (current page.south west) rectangle ([xshift=0.42\paperwidth]current page.north east);
+\node[anchor=west,text=white,font=\Large] at ([xshift=1.1cm,yshift=1.8cm]current page.west) {PHẦN \thesection};
+\node[anchor=west,text=white,font=\bfseries\fontsize{27}{32}\selectfont,align=left,text width=.72\paperwidth] at ([xshift=1.1cm,yshift=-.45cm]current page.west) {\insertsectionhead};
+\node[anchor=south east,text=white!75,font=\small] at ([xshift=-.7cm,yshift=.45cm]current page.south east) {NHÓM 18 · VLSP 2025 DRiLL};
+\end{tikzpicture}
+\end{frame}
+}
+
+% Chuyển mục nhỏ trong Phần 3; số mục tường minh để giữ nguyên cấu trúc TOC.
+\newcommand{\stageDivider}[2]{%
+\begin{frame}[plain]
+\begin{tikzpicture}[remember picture,overlay]
+\fill[Navy] (current page.south west) rectangle (current page.north east);
+\fill[Blue] (current page.south west) rectangle ([xshift=1.15cm]current page.north west);
+\fill[Teal] ([xshift=1.15cm]current page.south west) rectangle ([xshift=1.35cm]current page.north west);
+\node[anchor=west,text=white!75,font=\Large\bfseries] at ([xshift=1.35cm,yshift=1.45cm]current page.west) {GIAI ĐOẠN #1};
+\node[anchor=west,text=white,font=\bfseries\fontsize{26}{31}\selectfont,align=left,text width=.80\paperwidth] at ([xshift=1.35cm,yshift=.15cm]current page.west) {#2};
+\draw[Amber,line width=1.2pt] ([xshift=1.35cm,yshift=-.55cm]current page.west) -- ([xshift=3.4cm,yshift=-.55cm]current page.west);
+\node[anchor=south east,text=white!70,font=\small] at ([xshift=-.7cm,yshift=.45cm]current page.south east) {NHÓM 18 · VLSP 2025 DRiLL};
+\end{tikzpicture}
+\end{frame}%
+}
+
+% 02
+\begin{frame}{Nội dung}
+\tableofcontents
+\end{frame}
+\section{Bối cảnh và bài toán}
+% 03
+\begin{frame}{Vì sao truy xuất pháp luật khó?}
+\begin{columns}[T,onlytextwidth]
+\column{.56\textwidth}
+\begin{block}{Thách thức truy xuất}\small\begin{itemize}\item Văn bản dài, nhiều tầng \mbox{Điều--Khoản--Điểm}.\item Ngôn ngữ pháp luật có chứa nhiều thuật ngữ đặc thù.\item Câu hỏi có thể khác cách diễn đạt với văn bản luật.\item Một câu hỏi có thể cần nhiều điều luật làm bằng chứng.\end{itemize}\end{block}
+\column{.40\textwidth}
+\centering
+\begin{tikzpicture}
+\node[draw=Blue!45,fill=white,rounded corners=4pt,inner sep=2.5mm,text width=4.5cm,align=left] {
+{\centering\textcolor{Navy}{\bfseries VĂN BẢN PHÁP LUẬT}\par{\scriptsize Minh họa cấu trúc}\par}
+\vspace{2mm}\textcolor{Blue}{\bfseries Điều 1.} [Tên điều]\\[1mm]
+\hspace{3mm}\textcolor{Teal}{\bfseries 1.} [Nội dung khoản 1]\\[1mm]
+\hspace{7mm}\textcolor{Amber}{\bfseries a)} [Nội dung điểm]\\[1mm]
+\hspace{7mm}\textcolor{Amber}{\bfseries b)} [Nội dung điểm]\\[1mm]
+\hspace{3mm}\textcolor{Teal}{\bfseries 2.} [Nội dung khoản 2]};
+\end{tikzpicture}
+\end{columns}
+\end{frame}
+% 04
+\begin{frame}{Phát biểu bài toán}
+\setbeamercolor{block title example}{fg=white,bg=Teal}
+\setbeamercolor{block body example}{fg=black,bg=PaleTeal}
+\setbeamercolor{block title alerted}{fg=white,bg=Blue}
+\setbeamercolor{block body alerted}{fg=black,bg=PaleBlue}
+\begin{columns}[c,onlytextwidth]
+\column{.29\textwidth}
+\begin{block}{Đầu vào}\small
+\textbf{Câu hỏi}\\[1mm]
+VD: Viên chức có được tạm hoãn nghĩa vụ quân sự không?\\[3mm]
+\textbf{Tài liệu}: các điều luật (aid) được lập chỉ mục.
+\end{block}
+\column{.035\textwidth}\centering{\Large\textcolor{Blue}{$\rightarrow$}}
+\column{.34\textwidth}
+\begin{exampleblock}{Xử lý}\small
+\textbf{1. Truy xuất} các điều ứng viên.\\[3mm]
+\textbf{2. Chấm điểm và xếp hạng} mức liên quan với câu hỏi.\\[3mm]
+\textbf{3. Chọn số điều} trả về.
+\end{exampleblock}
+\column{.035\textwidth}\centering{\Large\textcolor{Teal}{$\rightarrow$}}
+\column{.28\textwidth}
+\begin{alertblock}{Đầu ra mong muốn}\small\centering
+Danh sách các điều ứng viên liên quan\\[3mm]
+\textbf{aid 55075}\\[1mm]
+\textbf{aid 4993}\\[3mm]
+\end{alertblock}
+\end{columns}
+\vspace{3mm}
+\vspace{2mm}\begin{exampleblock}{Mục tiêu thực tế}Tìm \textbf{đúng và đủ các điều luật liên quan} để làm bằng chứng cho câu trả lời.\end{exampleblock}
+\end{frame}
+% 05
+\begin{frame}{Câu hỏi nghiên cứu}
+\centering
+\begin{tikzpicture}
+\node[draw=Blue!50,fill=PaleBlue,rounded corners=4pt,
+      inner sep=4mm,text width=.92\textwidth,align=left] {
+\begin{minipage}{\linewidth}\large
+\begin{enumerate}\setlength{\itemsep}{5mm}
+\item Biểu diễn điều luật thế nào để truy xuất hiệu quả?
+\item Kết hợp truy xuất từ vựng và ngữ nghĩa, rồi xếp hạng lại có cải thiện kết quả không?
+\item Kết hợp các tín hiệu bằng LightGBM có cải thiện thứ hạng không?
+\item Chọn số điều trả về theo từng câu hỏi có tốt hơn số lượng cố định không?
+\end{enumerate}
+\end{minipage}
+};
+\end{tikzpicture}
+\end{frame}
+\section{Dữ liệu và độ đo}
+% 06
+\begin{frame}[fragile]{Cấu trúc dữ liệu gốc}
+\begin{center}
+\begin{minipage}{.88\textwidth}
+\begin{exampleblock}{Mẫu JSON · Luật 102/2016/QH13}
+\footnotesize
+\begin{verbatim}
+{
+  "id": 226,
+  "law_id": "102/2016/QH13",
+  "content": [
+    {
+      "aid": 6412,
+      "content_Article": "Trẻ em là người dưới 16 tuổi."
+    }
+  ]
+}
+\end{verbatim}
+\end{exampleblock}
+\end{minipage}
+\end{center}
+\vspace{1mm}
+\begin{itemize}\small\setlength{\itemsep}{2mm}
+\item \textbf{WeDev-VLSP:} văn bản pháp luật được tổ chức thành các trường thông tin như mã văn bản, mã Điều và nội dung Điều.
+\item \textbf{Đơn vị truy xuất:} dữ liệu đã chia đến cấp Điều; mỗi Điều có mã $aid$ và nội dung riêng.
+\end{itemize}
+\end{frame}
+% 07
+\begin{frame}{DRiLL 2025: thống kê dữ liệu}
+\vspace{-3mm}
+\begin{columns}[T,onlytextwidth]
+\column{.47\textwidth}
+\begin{block}{Train · 1.752 câu hỏi}\centering
+\begin{tabular}{c@{\hspace{10mm}}c}
+{\large\bfseries 19,78} & {\large\bfseries 1,34}\\[-1mm]
+\footnotesize Từ / câu & \footnotesize Điều gold / câu\\
+\scriptsize min 6 · max 45 & \scriptsize min 1 · max 9
+\end{tabular}
+\end{block}
+\column{.47\textwidth}
+\begin{block}{Dev · 438 câu hỏi}\centering
+\begin{tabular}{c@{\hspace{10mm}}c}
+{\large\bfseries 19,46} & {\large\bfseries 1,35}\\[-1mm]
+\footnotesize Từ / câu & \footnotesize Điều gold / câu\\
+\scriptsize min 11 · max 45 & \scriptsize min 1 · max 7
+\end{tabular}
+\end{block}
+\end{columns}
+\vspace{0.5mm}
+\begin{columns}[T,onlytextwidth]
+\column{.47\textwidth}
+\begin{exampleblock}{Public · 312 câu hỏi}\centering
+\begin{tabular}{c@{\hspace{10mm}}c}
+{\large\bfseries 20,00} & {\large\bfseries 1,31}\\[-1mm]
+\footnotesize Từ / câu & \footnotesize Điều gold / câu\\
+\scriptsize min 11 · max 42 & \scriptsize min 1 · max 4
+\end{tabular}
+\end{exampleblock}
+\column{.47\textwidth}
+\begin{exampleblock}{Private · 627 câu hỏi}\centering
+\begin{tabular}{c@{\hspace{10mm}}c}
+{\large\bfseries 19,90} & {\large\bfseries 1,32}\\[-1mm]
+\footnotesize Từ / câu & \footnotesize Điều gold / câu\\
+\scriptsize min 11 · max 44 & \scriptsize min 1 · max 5
+\end{tabular}
+\end{exampleblock}
+\end{columns}
+\vspace{0.5mm}
+\begin{block}{Tài liệu pháp luật}
+\centering\large\textbf{2.157 văn bản}\hspace{10mm}\textbf{59.628 Điều}
+\end{block}
+\end{frame}
+% 07
+% \begin{frame}{Vai trò của từng tập dữ liệu}
+% \begin{center}\begin{tikzpicture}[every node/.style={align=center},font=\small]
+% \node[draw=Blue!35,fill=PaleBlue,minimum width=3.0cm,text width=2.8cm,minimum height=2.65cm] (tr) at (0,0) {\textcolor{Blue}{\Large\bfseries TRAIN}\\{\small 1.752 câu}\\[2mm]{\normalsize\bfseries Fine-tune reranker}};
+% \node[draw=Teal!35,fill=PaleTeal,minimum width=3.0cm,text width=2.8cm,minimum height=2.65cm] (dv) at (3.0,0) {\textcolor{Teal}{\Large\bfseries DEV}\\{\small 438 câu}\\[2mm]{\normalsize\bfseries Chọn cấu hình\\Chọn chính sách}};
+% \node[draw=Amber!40,fill=PaleAmber,minimum width=3.0cm,text width=2.8cm,minimum height=2.65cm] (pu) at (6.0,0) {\textcolor{Amber}{\Large\bfseries PUBLIC\\TEST}\\{\small 312 câu}\\[2mm]{\normalsize\bfseries Đánh giá\\cuối cùng}};
+% \node[draw=Rose!35,fill=Rose!7,minimum width=3.0cm,text width=2.8cm,minimum height=2.65cm] (pr) at (9.0,0) {\textcolor{Rose}{\Large\bfseries PRIVATE\\TEST}\\{\small 627 câu}\\[2mm]{\normalsize\bfseries Đánh giá\\cuối cùng}};
+% \end{tikzpicture}\end{center}
+% \vspace{3mm}\begin{block}{}\normalsize
+%         \begin{itemize}
+%             \item Train/Dev được chia 80/20 từ tập Train gốc: Dev giúp quá trình xây dựng mô hình được công bằng không làm rò rỉ thông tin cho Test.\\
+%             \item Tài liệu pháp luật gồm 59.628 Điều, là kho ứng viên cho quá trình truy xuất và xếp hạng.
+%         \end{itemize}
+%     \end{block}
+% \end{frame}
+% 08
+\begin{frame}{Precision và Recall: đúng đến đâu, đủ đến đâu?}
+\begin{center}\normalsize Với $P_q$ là tập Điều luật hệ thống trả về; $G_q$ là tập Điều luật đúng (gold) của câu hỏi $q$.\end{center}
+\begin{columns}[T,onlytextwidth]
+\column{.48\textwidth}
+\begin{block}{Precision · độ chính xác}\centering\Large
+$\displaystyle \frac{|P_q \cap G_q|}{|P_q|}$\\[2mm]
+\normalsize Trong các Điều được trả về, có bao nhiêu Điều liên quan?\end{block}
+\column{.48\textwidth}
+\begin{exampleblock}{Recall · độ bao phủ}\centering\Large
+$\displaystyle \frac{|P_q \cap G_q|}{|G_q|}$\\[2mm]
+\normalsize Trong các Điều liên quan, hệ thống tìm được bao nhiêu?\end{exampleblock}
+\end{columns}
+\vspace{3mm}\begin{alertblock}{Ký hiệu @k}\large Chỉ xét $k$ vị trí đầu của danh sách xếp hạng. Ví dụ, Recall@50 đo tỷ lệ Điều gold xuất hiện trong 50 ứng viên đầu.\end{alertblock}
+\end{frame}
+% 09
+\begin{frame}{Macro-F2: cân bằng độ chính xác và độ bao phủ}
+\begin{block}{Cách DRiLL tính chỉ số}\centering\vspace{2mm}\Large
+$P_{macro}=\frac{1}{Q}\sum_q P_q,\qquad R_{macro}=\frac{1}{Q}\sum_q R_q$\\[5mm]
+Macro-$F_2=\frac{5\,P_{macro}\,R_{macro}}{4\,P_{macro}+R_{macro}}$\vspace{2mm}
+\end{block}
+\vspace{3mm}
+\begin{columns}[T,onlytextwidth]
+\column{.48\textwidth}\begin{exampleblock}{Macro}\centering Mỗi câu hỏi đóng góp như nhau vào Precision và Recall tổng hợp.\end{exampleblock}
+\column{.48\textwidth}\begin{alertblock}{F2}\centering Recall được ưu tiên hơn Precision; hệ thống vẫn cần hạn chế trả về Điều không liên quan.\end{alertblock}
+\end{columns}
+\end{frame}
+\section{Phương pháp và kết quả thực nghiệm}
+% 09
+\begin{frame}{Pipeline tổng thể}
+\centering
+\includegraphics[width=\textwidth,height=.78\textheight,keepaspectratio]{figures/Drill_pipeline_final.png}
+\end{frame}
+% 10
+\begin{frame}{Vì sao cần biểu diễn văn bản trước khi truy xuất?}
+\begin{center}\small Biểu diễn văn bản giúp lập chỉ mục để tìm Điều luật theo mức độ khớp từ ngữ hoặc ngữ nghĩa.\end{center}
+\begin{columns}[T,onlytextwidth]
+\column{.48\textwidth}
+\begin{block}{Tín hiệu thưa (Sparse) · chỉ mục từ khóa}\small
+Biểu diễn điều luật bằng \textbf{thuật ngữ và trọng số}.\\[1mm]
+Tìm theo \textbf{từ khóa trùng khớp} với câu hỏi.
+\end{block}
+\column{.48\textwidth}
+\begin{exampleblock}{Tín hiệu dày (Dense) · chỉ mục vector}\small
+Mã hóa các chunk thành \textbf{vector ngữ nghĩa}.\\[1mm]
+Tìm theo \textbf{ý nghĩa}, dù cách diễn đạt khác nhau.
+\end{exampleblock}
+\end{columns}
+\vspace{-1mm}
+\begin{center}
+\begin{tikzpicture}[every node/.style={draw,rounded corners=3pt,align=center,minimum height=7mm,font=\small},arr/.style={-{Latex[length=2mm]},thick,draw=Navy}]
+\node[fill=PaleBlue,draw=Blue,text width=24mm] (article) at (0,0) {Điều luật};
+\node[fill=PaleTeal,draw=Teal,text width=32mm] (terms) at (4.0,0.75) {Sparse\\ Thuật ngữ+ trọng số};
+\node[fill=PaleAmber,draw=Amber,text width=32mm] (chunks) at (4.0,-0.75) {Dense\\ Chunks$\rightarrow$ vectors};
+\node[fill=PaleTeal,draw=Teal,text width=37mm] (sparseaid) at (8.6,0.75) {Xếp hạng theo mức độ\\khớp từ ngữ};
+\node[fill=Rose!7,draw=Rose,text width=37mm] (aid) at (8.6,-0.75) {Xếp hạng theo mức độ\\khớp ngữ nghĩa};
+\draw[arr] (article.east)--++(5mm,0)|-(terms.west);
+\draw[arr] (article.east)--++(5mm,0)|-(chunks.west);
+\draw[arr] (terms.east)--(sparseaid.west);
+\draw[arr] (chunks)--(aid);
+\end{tikzpicture}
+\end{center}
+\end{frame}
+% 11
+\logo{\includegraphics[height=0.55cm]{assets/images/uit-logo.png}}
+\begin{frame}{Chunking cho mô hình dense}
+\vspace{-5mm}
+\begin{columns}[T,onlytextwidth]
+\column{.45\textwidth}
+\begin{block}{1. Cắt cụt điều luật (Article truncation)}\footnotesize
+Mỗi Điều là một chunk, tuy nhiên phần vượt quá chiều dài tối đa của mô hình sẽ bị cắt (512 token).\\[1mm]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
+\fill[Blue!22] (0,.55) rectangle (2.8,.97);
+\fill[gray!18] (2.8,.55) rectangle (5.9,.97);
+\draw[Blue,rounded corners=2pt] (0,.55) rectangle (5.9,.97);
+\draw[gray] (2.8,.55)--(2.8,.97);
+\node at (1.4,.76) {Văn bản được giữ};
+\node at (4.35,.76) {Phần bị cắt};
+\draw[Blue,fill=Blue!25,rounded corners=2pt] (0,0) rectangle (2.8,.34);
+\node at (1.4,.17) {512 token};
+\end{tikzpicture}
+\end{block}
+\column{.51\textwidth}
+\begin{exampleblock}{2. Cửa sổ trượt theo Khoản (Clause window)}\footnotesize
+Mỗi Khoản là một chunk; Khoản dài hơn giới hạn được chia thành các cửa sổ 448 token, chồng lấp 64.\\[2mm]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,arr/.style={-{Latex[length=1.5mm]},thick,draw=Teal},every node/.style={draw=Teal!80!black,fill=white,rounded corners=2pt,align=center,minimum height=7mm,font=\footnotesize}]
+\node[text width=20mm] (k1) at (0,.35) {Khoản 1};
+\node[text width=32mm,draw=Blue!80!black,fill=Blue!18] (k2) at (3.1,.35) {Khoản 2 $>$ độ dài tối đa};
+\node[text width=24mm] (k2a) at (1.7,-1.0) {Cửa sổ 1};
+\node[text width=24mm] (k2b) at (4.5,-1.0) {Cửa sổ 2};
+\draw[arr] (k2.south)--(k2a.north);\draw[arr] (k2.south)--(k2b.north);
+\end{tikzpicture}
+\end{exampleblock}
+\end{columns}
+\vspace{-1mm}
+\begin{alertblock}{3. Cửa sổ trượt theo Điều (Article window)}\footnotesize
+\begin{columns}[c,onlytextwidth]
+\column{.40\textwidth}
+Mỗi Điều là một chunk; Điều dài hơn giới hạn được chia thành các cửa sổ 448 token, chồng lấp 64.
+\column{.58\textwidth}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,arr/.style={-{Latex[length=1.5mm]},thick,draw=Teal},every node/.style={draw=Teal!80!black,fill=white,rounded corners=2pt,align=center,minimum height=7mm,font=\footnotesize}]
+\node[text width=20mm] (d1) at (0,.35) {Điều 1};
+\node[text width=32mm,draw=Blue!80!black,fill=Blue!18] (d2) at (3.1,.35) {Điều 2 $>$ độ dài tối đa};
+\node[text width=24mm] (d2a) at (1.7,-1.0) {Cửa sổ 1};
+\node[text width=24mm] (d2b) at (4.5,-1.0) {Cửa sổ 2};
+\draw[arr] (d2.south)--(d2a.north);\draw[arr] (d2.south)--(d2b.north);
+\end{tikzpicture}
+\end{columns}
+\end{alertblock}
+\end{frame}
+\logo{\includegraphics[height=0.85cm]{assets/images/uit-logo.png}}
+% 11
+\begin{frame}{Ablation chunking ở giai đoạn truy xuất}
+\slideTableCaption{So sánh cách chunking tại giai đoạn truy xuất, dựa trên mô hình VietLegal-Harrier}
+\begin{table}\centering\small\renewcommand{\arraystretch}{1.4}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrr}\toprule
+Biểu diễn & Precision@2 & Recall@2 & Macro-F2@2 & Recall@50 & Recall@100 \\\midrule
+Article truncation (512) & 0.3368 & 0.5732 & 0.5026 & 0.9125 & 0.9422 \\
+Clause window (448/64) & 0.3345 & 0.5742 & 0.5022 & 0.9186 & 0.9471 \\
+\rowcolor{PaleTeal}\textbf{Article window (448/64)} & \textbf{0.3425} & \textbf{0.5808} & \textbf{0.5098} & \textbf{0.9256} & \textbf{0.9517} \\
+\bottomrule\end{tabular*}\end{table}
+\tableRemark{Trong ba cách biểu diễn, Article window đạt các chỉ số cao nhất, đặc biệt là Recall@50.\\
+Giữ lại phần văn bản bị bỏ qua khi cắt cụt; điểm các chunk được gộp về cấp Điều.}
+\end{frame}
+% 12
+\begin{frame}{Từ nhánh đơn đến truy xuất lai (hybrid retrieval)}
+\begin{columns}[T,onlytextwidth]
+\column{.31\textwidth}\begin{block}{Sparse}\centering
+\normalsize Khớp từ khóa.\\[1mm]
+\fcolorbox{Blue}{PaleBlue}{\parbox{.88\linewidth}{\centering\normalsize BM25}}\\[1mm]
+\scriptsize
+$\mathrm{BM25}(q,d)=\sum_{t\in q}\mathrm{IDF}(t)\,w(t,d)$\\[1mm]
+\resizebox{.98\linewidth}{!}{$\displaystyle w(t,d)=\frac{f(t,d)(k_1+1)}{f(t,d)+k_1\left(1-b+b\frac{|d|}{\mathrm{avgdl}}\right)}$}\\[1mm]
+\end{block}
+\column{.31\textwidth}\begin{exampleblock}{Dense}\centering\normalsize Khớp ngữ nghĩa\\[1mm]
+\fcolorbox{Teal}{PaleTeal}{\parbox{.88\linewidth}{\centering Nhánh 1 · VietLegal-Harrier}}\\[1mm]
+\fcolorbox{Teal}{PaleTeal}{\parbox{.88\linewidth}{\centering Nhánh 2 · multilingual-E5-large}}
+\end{exampleblock}
+\column{.31\textwidth}\begin{alertblock}{Hybrid}\centering\large Bổ sung đa tín hiệu \\[2mm]
+\fcolorbox{Rose}{Rose!8}{\parbox{.88\linewidth}{\centering\normalsize Weighted RRF \\ Hợp nhất thứ hạng \\ từ các nhánh.}}\end{alertblock}
+\end{columns}
+\vspace{3mm}\begin{center}\large Mỗi nhánh lấy top-100; sau hợp nhất chọn top-50 cho reranker.\end{center}
+\end{frame}
+
+% 13
+
+% R4 remains report-only; this slide illustrates rank fusion instead.
+% 15
+\begin{frame}{Weighted RRF: hợp nhất thứ hạng}
+\vspace{2mm}
+\begin{columns}[c,onlytextwidth]
+\column{.42\textwidth}
+\centering
+\resizebox{.98\linewidth}{!}{\begin{tikzpicture}[every node/.style={draw,rounded corners=4pt,align=center,minimum height=8mm,font=\small,thick},arr/.style={-{Latex},thick,draw=Navy}]
+\node[fill=PaleBlue,draw=Blue,text width=18mm] (b) at (0,1.2) {BM25\\rank($aid$)};
+\node[fill=PaleTeal,draw=Teal,text width=18mm] (h) at (2.0,1.2) {VietLegal\\rank(chunk)};
+\node[fill=PaleTeal,draw=Teal,text width=18mm] (e) at (4.0,1.2) {E5-large\\rank(chunk)};
+\node[fill=PaleAmber,draw=Amber,text width=25mm] (rrf) at (2.0,0) {Weighted\\RRF};
+\node[fill=Blue!10,draw=Blue,text width=25mm] (pool) at (2.0,-1.15) {Candidate pool\\top-50 chunks};
+\draw[arr](b.south)--(rrf.north west);
+\draw[arr](h.south)--(rrf.north);
+\draw[arr](e.south)--(rrf.north east);
+\draw[arr](rrf.south)--(pool.north);
+\end{tikzpicture}}
+\column{.56\textwidth}
+\begin{block}{Công thức WRRF}\centering\large
+$\displaystyle S(c)=\sum_{m\in\mathcal{M}}\frac{w_m}{k+r_m(c)}$
+\end{block}
+\vspace{2mm}
+\small
+\begin{itemize}\setlength{\itemsep}{2mm}
+\item $c$: chunk; $aid(c)$: Điều cha. BM25 xếp Điều, dense xếp chunk.
+\item $r_m$: hạng trong nhánh $m$ (1 đứng đầu); thiếu hạng thì đóng góp 0.
+\item $\mathcal{M}$: tập nhánh; $w_m$: trọng số; $k$: hằng số làm mượt hạng.
+\end{itemize}
+\end{columns}
+\end{frame}
+% 16
+\begin{frame}{Ablation ở giai đoạn truy xuất: thành phần nào hữu ích?}
+\slideTableCaption{Truy xuất đơn/lai · Article window 448/64 · top-100/nhánh · WRRF $k=10$}
+\begin{center}\scriptsize Trọng số BM25/Harrier: 0.19/0.81; Harrier/E5: 0.76/0.24; cả ba: 0.15/0.65/0.20.\end{center}
+{\footnotesize
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}p{5.0cm}rrrr}
+\toprule
+Thành phần truy xuất & Precision@2 & Recall@2 & Macro-F2@2 & Recall@50 \\
+\midrule
+BM25 & 0.2511 & 0.4297 & 0.3762 & 0.8348 \\
+VietLegal-Harrier & 0.3425 & 0.5808 & 0.5098 & 0.9256 \\
+multilingual-E5-large & 0.3174 & 0.5347 & 0.4703 & 0.9106 \\
+BM25 + VietLegal & 0.3482 & 0.5846 & 0.5147 & 0.9338 \\
+VietLegal + E5-large & 0.3539 & 0.5934 & 0.5227 & 0.9350 \\
+\rowcolor{PaleTeal}\textbf{BM25 + VietLegal + E5-large} & \textbf{0.3573} & \textbf{0.5951} & \textbf{0.5252} & \textbf{0.9387} \\
+\bottomrule
+\end{tabular*}}
+\tableRemark{Kết hợp cả ba nhánh đạt Macro-F2@2 và Recall@50 cao nhất trong so sánh.}
+\end{frame}
+
+% 19
+
+% 17
+\begin{frame}{Cross-encoder: chấm lại mức liên quan với câu hỏi}
+\centering
+{\small Đọc \textbf{câu hỏi và chunk cùng lúc} để phân biệt các ứng viên đã truy xuất.}\par
+\vspace{5mm}
+\resizebox{.98\textwidth}{!}{\begin{tikzpicture}[
+ box/.style={draw=Blue!55,fill=PaleBlue,rounded corners=4pt,
+ text width=28mm,minimum height=24mm,inner sep=2mm,align=center,font=\small},
+ arr/.style={-{Latex[length=2mm]},thick,draw=Navy}]
+\node[box] (input) at (0,0) {\textbf{Đầu vào}\\[2mm]Câu hỏi\\+ top-50 chunk\\từ WRRF};
+\node[box,draw=Teal!55,fill=PaleTeal] (score) at (3.6,0) {\textbf{Cross-encoder}\\[2mm]Chấm điểm từng\\cặp câu hỏi–chunk};
+\node[box] (pool) at (7.2,0) {\textbf{Gộp về Điều}\\[2mm]Các chunk cùng $aid$\\lấy điểm cao nhất};
+\node[box,draw=Teal!55,fill=PaleTeal] (rank) at (10.8,0) {\textbf{Đầu ra}\\[2mm]Danh sách $aid$\\xếp theo điểm\\giảm dần};
+\draw[arr](input)--(score);\draw[arr](score)--(pool);\draw[arr](pool)--(rank);
+\end{tikzpicture}}\par
+\vspace{5mm}
+{\small\textbf{Lưu ý:} 50 chunk có thể thuộc ít hơn 50 điều; mỗi cặp đầu vào tối đa 512 token.}
+\end{frame}
+\begin{frame}{Fine-tuning reranker: học từ nhãn Điều luật}
+\centering
+{\small \textbf{1.752 câu hỏi train}; nhãn liên quan ở cấp Điều, chưa có nhãn riêng cho từng chunk.}\par
+\vspace{4mm}
+\resizebox{.98\textwidth}{!}{\begin{tikzpicture}[
+ box/.style={draw=Blue!55,fill=PaleBlue,rounded corners=4pt,
+ text width=28mm,minimum height=24mm,inner sep=2mm,align=center,font=\small},
+ arr/.style={-{Latex[length=2mm]},thick,draw=Navy}]
+\node[box] (data) at (0,0) {\textbf{Tạo mẫu học}\\[2mm]Một câu hỏi\\+ các chunk\\cùng một $aid$};
+\node[box,draw=Teal!55,fill=PaleTeal] (score) at (3.6,0) {\textbf{Cross-encoder}\\[2mm]Chấm từng chunk;\\lấy max logit\\làm điểm Điều};
+\node[box] (loss) at (7.2,0) {\textbf{Học nhãn Điều}\\[2mm]Gold: $y=1$\\Điều âm: $y=0$\\Pointwise MIL BCE};
+\node[box,draw=Teal!55,fill=PaleTeal] (output) at (10.8,0) {\textbf{Đầu ra}\\[2mm]Reranker thích nghi\\với bài toán\\pháp luật};
+\draw[arr](data)--(score);\draw[arr](score)--(loss);\draw[arr](loss)--(output);
+\end{tikzpicture}}\par
+\vspace{4mm}
+\begin{itemize}\small\setlength{\itemsep}{2mm}
+\item \textbf{Mẫu dương:} lấy chunk của điều gold, bổ sung nếu thiếu trong ứng viên train.
+\item \textbf{Mẫu âm:} teacher chọn điều không thuộc gold nhưng có điểm cao, dễ gây nhầm.
+\end{itemize}
+\end{frame}
+\begin{frame}{Ablation cho giai đoạn xếp hạng}
+\slideTableCaption{Tác động của reranking · Article window 448/64 · cùng truy xuất lai}
+\begin{center}\small
+\renewcommand{\arraystretch}{1.4}
+\begin{tabular}{lrrr}\toprule
+Giai đoạn / mô hình & Precision@2 & Recall@2 & Macro-F2@2\\\midrule
+Chỉ truy xuất lai thuần & 0.3573 & 0.5951 & 0.5252\\
+\textbf{Cross-encoder, chưa fine-tune} & 0.3995 & 0.6623 & 0.5853\\
+\rowcolor{PaleTeal}\textbf{Cross-encoder, fine-tune epoch 1} & \textbf{0.4064} & \textbf{0.6759} & \textbf{0.5967}\\\bottomrule
+\end{tabular}
+\end{center}
+\tableRemark{Reranking cải thiện Precision và Recall; fine-tuning tiếp tục nâng kết quả ở top-2.}
+\end{frame}
+
+% % 20
+% \begin{frame}{Từng tầng làm thay đổi kết quả ra sao?}
+% \centering\small Các mốc dev/OOF để kể tiến trình pipeline; đây không phải ablation một biến duy nhất.
+% \vspace{4mm}
+% \begin{tikzpicture}[x=1.8cm,y=20cm]
+% \draw[->,thick,draw=Navy] (0,0)--(5.8,0) node[right,font=\scriptsize]{tầng xử lý};
+% \draw[->,thick,draw=Navy] (0,0)--(0,.13) node[above,font=\scriptsize,align=center]{Macro-F2\\\scriptsize dev/OOF};
+% \foreach \y/\lab in {.03/0.58,.05/0.60,.07/0.62,.09/0.64,.11/0.66} {\draw[gray!25] (0,\y)--(5.5,\y);\node[left,font=\tiny,text=gray] at (0,\y) {\lab};}
+% \node[left,font=\tiny,text=gray] at (0,0) {0.55};
+% \fill[Blue!65] (.55,0) rectangle (1.25,.029928);
+% \fill[Teal!75] (1.8,0) rectangle (2.5,.044233);
+% \fill[Amber!80] (3.05,0) rectangle (3.75,.106754);
+% \fill[Rose!75] (4.3,0) rectangle (5,.108333);
+% \node[above,font=\scriptsize\bfseries] at (.9,.029928) {0.5799};
+% \node[above,font=\scriptsize\bfseries] at (2.15,.044233) {0.5942};
+% \node[above,font=\scriptsize\bfseries] at (3.4,.106754) {0.6568};
+% \node[above,font=\scriptsize\bfseries] at (4.65,.108333) {0.6583};
+% \node[below,align=center,font=\scriptsize] at (.9,-.002) {Cross-encoder\\top-2};
+% \node[below,align=center,font=\scriptsize] at (2.15,-.002) {+ LightGBM\\top-2};
+% \node[below,align=center,font=\scriptsize] at (3.4,-.002) {+ threshold\\OOF};
+% \node[below,align=center,font=\scriptsize] at (4.65,-.002) {+ score gap\\OOF};
+% \end{tikzpicture}
+% \begin{center}\vspace{1mm}{\scriptsize\color{Rose}\textbf{Diễn giải:} Chọn số điều luật là bài toán riêng; các mốc kể tiến trình, không phải ablation một biến.}\end{center}
+% \end{frame}
+% 21
+\begin{frame}{LightGBM: xếp hạng Điều luật theo câu hỏi}
+\centering
+{\normalsize\textbf{Với một câu hỏi, điều luật nào nên được xếp cao hơn?}}\par
+\vspace{5mm}
+\resizebox{.96\textwidth}{!}{\begin{tikzpicture}[
+ box/.style={draw=Blue!55,fill=PaleBlue,rounded corners=4pt,
+ text width=36mm,minimum height=25mm,inner sep=3mm,align=center,font=\small},
+ arr/.style={-{Latex[length=2mm]},thick,draw=Navy}]
+\node[box] (input) at (0,0) {\textbf{Đầu vào}\\[2mm]
+Cặp câu hỏi–điều luật\\$(q,aid)$\\[1mm]
+\textbf{57 đặc trưng}};
+\node[box,fill=PaleTeal,draw=Teal!65] (model) at (4.7,0) {\textbf{LightGBM}\\[2mm]
+Kết hợp tín hiệu\\để ước lượng\\mức liên quan};
+\node[box] (output) at (9.4,0) {\textbf{Đầu ra}\\[2mm]
+Điểm $s(q,aid)$\\[1mm]
+Xếp các $aid$\\theo điểm giảm dần};
+\draw[arr] (input)--(model);\draw[arr] (model)--(output);
+\end{tikzpicture}}\par
+\vspace{4mm}
+{\small\textcolor{Blue}{\textbf{57 đặc trưng:}} điểm/hạng · đồng thuận truy xuất · thống kê chunk · khớp từ.}\par
+\vspace{3mm}
+{\small $q$: câu hỏi; $aid$: điều ứng viên. Khi học: $y=1$ nếu điều thuộc gold, ngược lại $y=0$.}\par
+\vspace{2mm}
+\end{frame}
+\begin{frame}{Ablation tổng hợp tín hiệu xếp hạng với LightGBM}
+\centering
+\slideTableCaption{So sánh reranker-only và các schema LightGBM tại fixed top-2}
+\vspace{2mm}
+\begin{center}\small
+\renewcommand{\arraystretch}{1.45}
+\begin{tabular*}{.91\textwidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Mô hình & Số đặc trưng & Precision@2 & Recall@2 & Macro-F2@2\\
+\midrule
+Cross-encoder fine-tune & 0 & 0.4064 & 0.6759 & 0.5967\\
+LightGBM \texttt{base\_v1} & 15 & 0.4201 & 0.7006 & 0.6180\\
+LightGBM \texttt{enhanced\_v1} & 37 & 0.4189 & 0.6957 & 0.6145\\
+\rowcolor{PaleTeal}LightGBM \texttt{enhanced\_v2} & 57 & \textbf{0.4269} & \textbf{0.7017} & \textbf{0.6217}\\
+LightGBM \texttt{enhanced\_v3} & 65 & 0.4224 & 0.6916 & 0.6134\\
+\bottomrule
+\end{tabular*}
+\end{center}
+\tableRemark{enhanced\_v2 đạt Precision@2, Recall@2 và Macro-F2@2 cao nhất trong các schema đã so sánh.}
+\end{frame}
+% 23
+\begin{frame}{Chọn epoch theo kết quả sau LightGBM}
+\centering
+\includegraphics[width=.98\textwidth,height=.53\textheight,keepaspectratio]{../final_report/figures/reranker_epochs.pdf}
+\vspace{3mm}
+\begin{exampleblock}{Nhận xét với cùng đầu ra top-2}\small
+Epoch 3 dẫn đầu khi chỉ dùng reranker (\textbf{0.6151}), còn epoch 1 đạt cao nhất sau LightGBM enhanced v2 (\textbf{0.6217}). Kết quả này hỗ trợ chọn epoch 1 cho pipeline.
+\end{exampleblock}
+\end{frame}
+\begin{frame}{Chính sách chọn số Điều luật đầu ra}
+\centering
+{\small Danh sách LightGBM đã xếp hạng $\rightarrow$ chọn top-k điều theo câu hỏi.}\par
+\vspace{2mm}
+\begin{tikzpicture}
+\node[draw=Blue!50,fill=PaleBlue,rounded corners=5pt,
+      inner sep=5mm,text width=.90\textwidth,align=left] {
+\begin{minipage}{\linewidth}
+\begin{enumerate}\setlength{\itemsep}{4mm}
+\item \textbf{Fixed top-k:} Luôn trả về k điều đứng đầu.
+\item \textbf{Score gap:} Chọn điểm dừng dựa trên chênh lệch điểm giữa các điều liền kề.
+\item \textbf{Fold-safe learned stopping:} Dự đoán nên lấy thêm hay dừng tại từng vị trí.
+\item \textbf{Multiclass--Ridge:} Chấm các lựa chọn top-1 đến top-5 bằng hai mô hình, rồi chọn độ dài tốt nhất.
+\end{enumerate}
+\end{minipage}
+};
+\end{tikzpicture}
+\end{frame}
+\begin{frame}{Kết quả thực nghiệm các chính sách chọn đầu ra}
+\centering
+\slideTableCaption{Bốn chính sách trên dev với LightGBM enhanced\_v2}
+\renewcommand{\arraystretch}{1.55}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Chính sách & Precision & Recall & Macro-F2 \\
+\midrule
+Fixed top-2 & 0.4269 & 0.7017 & 0.6217 \\
+Score gap & 0.5689 & 0.7076 & 0.6747 \\
+Fold-safe learned stopping & 0.5243 & \textbf{0.7303} & 0.6771 \\
+\rowcolor{PaleTeal}\textbf{Multiclass--Ridge ensemble} & \textbf{0.5757} & 0.7274 & \textbf{0.6910} \\
+\bottomrule
+\end{tabular*}
+\tableRemark{Multiclass--Ridge đạt Macro-F2 cao nhất; learned stopping đạt Recall cao nhất.}
+\end{frame}
+% 25
+\logo{}
+\begin{frame}{Đối chiếu kết quả trên DRiLL}
+\centering
+\vspace{1mm}
+\slideTableCaption{Macro-F2 toàn hệ thống trên public/private test; đối chiếu tham khảo}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{l r r}
+\toprule
+Hệ thống & Public F2 & Private F2 \\
+\midrule
+EDM & 0.5982 & \textbf{0.7261} \\
+FPT IS & \textbf{0.7426} & 0.6966 \\
+CUDO & 0.7345 & 0.6955 \\
+\rowcolor{PaleTeal}\textcolor{red}{Nhóm 18} & \textcolor{red}{0.6978} & \textcolor{red}{0.6825} \\
+Berry & 0.4456 & 0.6710 \\
+IUH.TD & 0.6337 & 0.6521 \\
+brain\_rot & 0.7032 & 0.6495 \\
+AImba & 0.6473 & 0.6425 \\
+Baseline two-stage (BTC) & -- & 0.5512 \\
+Baseline BM25 (BTC) & 0.2771 & 0.3365 \\
+\bottomrule
+\end{tabular}
+\end{frame}
+\logo{\includegraphics[height=0.85cm]{assets/images/uit-logo.png}}
+\section{Kết luận}
+% 26
+\logo{}
+\begin{frame}{Kết luận: đóng góp của từng tầng trong pipeline}
+\vspace{-1mm}
+\centering
+{\scriptsize\textcolor{Blue}{\textbf{Các mốc dev/OOF}}}\par\vspace{1mm}
+\begin{tikzpicture}[
+ box/.style={draw=Blue!45,fill=PaleBlue,rounded corners=3pt,
+ text width=29mm,minimum height=20mm,align=center,font=\small,inner sep=2mm},
+ arr/.style={-{Latex[length=1.5mm]},thick,draw=Teal}]
+\node[box] (ret) at (0,0) {\textbf{Truy xuất lai}\\[1mm]Article window\\448/64;\\BM25 + hai dense\\tìm ứng viên};
+\node[box,fill=PaleTeal,draw=Teal!55] (rer) at (3.55,0) {\textbf{Reranker}\\[1mm]Học mức liên quan;\\chấm chunk,\\gộp max về điều};
+\node[box] (lgb) at (7.10,0) {\textbf{LightGBM}\\[1mm]Kết hợp 57 tín hiệu\\để xếp lại\\các điều luật};
+\node[box,fill=PaleTeal,draw=Teal!55] (sel) at (10.65,0) {\textbf{Multiclass--Ridge}\\[1mm]Chọn số điều\\phù hợp với\\từng câu hỏi};
+\draw[arr] (ret)--(rer);\draw[arr] (rer)--(lgb);\draw[arr] (lgb)--(sel);
+\node[below=2mm of ret,font=\small,text=Blue] {F2@2: \textbf{0.5252}};
+\node[below=2mm of rer,font=\small,text=Teal] {F2@2: \textbf{0.5967}};
+\node[below=2mm of lgb,font=\small,text=Blue] {F2@2: \textbf{0.6217}};
+\node[below=2mm of sel,font=\small,text=Teal] {F2: \textbf{0.6910}};
+\end{tikzpicture}
+% \par\vspace{1mm}{\scriptsize Các mốc dev/OOF theo từng tầng; không phải ablation một biến duy nhất.}
+\vspace{1mm}
+\begin{exampleblock}{Kết quả Codabench}\centering\normalsize
+Macro-F2: \textbf{0.6978 public} · \textbf{0.6825 private}
+\end{exampleblock}
+\vspace{-1mm}
+\begin{block}{Khác biệt phương pháp với các đội điểm cao hơn}\small
+Chưa dùng tiêu đề/đặc trưng LLM như EDM và tăng cường dữ liệu LLM như FPT IS. Chưa xác định các khác biệt này giải thích bao nhiêu chênh lệch điểm.
+\end{block}
+\end{frame}
+\begin{frame}{Demo hỏi đáp pháp luật}
+\centering
+\resizebox{.97\textwidth}{!}{\begin{tikzpicture}[
+ box/.style={draw=Blue!55,fill=PaleBlue,rounded corners=4pt,
+ text width=28mm,minimum height=17mm,inner sep=2mm,align=center,font=\small},
+ arr/.style={-{Latex[length=2mm]},thick,draw=Navy}]
+\node[box] (q) at (0,0) {\textbf{Câu hỏi}\\pháp luật};
+\node[box,draw=Teal!55,fill=PaleTeal] (ret) at (3.6,0) {\textbf{Pipeline truy xuất}\\Điều luật làm bằng chứng};
+\node[box] (llm) at (7.2,0) {\textbf{LLM sẵn có}\\Tổng hợp câu trả lời};
+\node[box,draw=Teal!55,fill=PaleTeal] (answer) at (10.8,0) {\textbf{Câu trả lời}\\kèm dẫn chứng};
+\draw[arr](q)--(ret);\draw[arr](ret)--(llm);\draw[arr](llm)--(answer);
+\end{tikzpicture}}\par
+\vspace{5mm}
+\begin{itemize}\small\setlength{\itemsep}{3mm}
+\item \textbf{Trọng tâm đồ án là truy xuất:} tìm đúng và đủ bằng chứng, tạo nền tảng cho chất lượng trả lời của hệ thống RAG.
+\item \textbf{Demo tận dụng LLM sẵn có} để minh họa ứng dụng hỏi đáp từ các điều luật đã chọn.
+\item Các thành phần sinh câu trả lời và giao diện hội thoại phục vụ demo; \textbf{chưa đánh giá sâu chất lượng câu trả lời}.
+\end{itemize}
+\end{frame}
+\logo{\includegraphics[height=0.85cm]{assets/images/uit-logo.png}}
+
+% 30
+\begin{frame}[plain]\centering{\Huge\bfseries Cảm ơn thầy và các bạn!}\\[8mm]\Large Nhóm 18\\[4mm]\normalsize Trao đổi và câu hỏi\end{frame}
+\end{document}

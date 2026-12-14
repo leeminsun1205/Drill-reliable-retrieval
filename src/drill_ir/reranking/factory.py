@@ -10,7 +10,7 @@ from drill_ir.preprocessing import (
     TokenWindowChunker,
     TokenWindowChunkerConfig,
 )
-from drill_ir.retrieval.factory import _dense_device
+from drill_ir.runtime_resources import resolve_model_devices
 
 from .cross_encoder import CrossEncoderReranker, HFCrossEncoderConfig, HFCrossEncoderScorer
 
@@ -50,7 +50,7 @@ def build_reranker(
             "reranking.representation must be 'article', 'token_window', 'khoan', "
             "'diem', or 'khoan_diem'"
         )
-    reranker_device = config.get("device", _dense_device(runtime_config or {}))
+    reranker_device = config.get("device", resolve_model_devices(runtime_config or {}))
     if not isinstance(reranker_device, (str, list)):
         raise ValueError("reranking.device must be a device string or list of device strings")
     scorer = HFCrossEncoderScorer(

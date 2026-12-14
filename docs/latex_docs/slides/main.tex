@@ -1,0 +1,1378 @@
+\documentclass{beamer}
+\usepackage[T1]{fontenc}
+\usetheme{Madrid}
+\usecolortheme{default} % dolphin
+\usepackage{unicode-math}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows, arrows.meta, positioning, shapes.geometric, calc, shadows.blur}
+\usepackage{animate}
+\usepackage{listings}
+\usepackage{ragged2e} % For better text alignment
+\usepackage[backend=biber, style=ieee]{biblatex}
+\addbibresource{references.bib}
+\setbeamertemplate{bibliography item}[text]
+\setbeamertemplate{caption}[numbered]
+
+%------------------------------------------------------------
+% Title page configuration
+\title[Information Retrieval]
+{Hybrid Information Retrieval: Cranfield Benchmark and PubMed Adaptation}
+
+\subtitle{CS419.Q11 - Final Project}
+
+\author[T. Nhat, L.M.Nhut, N.H.Phat]
+{\textbf{Presented by:} \break T.~Nhat\inst{1} \and L.~M.~Nhut\inst{1} \and N.~H.~Phat\inst{1} \break \textbf{Instructor}: PhD. Nguyen~Trong~Chinh\inst{1}}
+
+\institute[VNU-UIT]
+{
+  \inst{1}%
+  Department of Computer Science\\
+  University of Information Technology
+}
+
+\date[December 24th 2025]
+{CS419 Final Project Report}
+
+\logo{\includegraphics[height=1cm]{assets/images/uit-logo.png}}
+%------------------------------------------------------------
+
+\begin{document}
+
+\frame{\titlepage}
+
+\AtBeginSection[]
+{
+    \begin{frame}
+        \frametitle{Table of Contents}
+        \tableofcontents[currentsection]
+    \end{frame}
+}
+
+\begin{frame}
+    \frametitle{Table of Contents}
+    \tableofcontents
+\end{frame}
+
+
+\section{Problem Definition}
+
+% Slide 1: Giữ nguyên mục tiêu cốt lõi
+\begin{frame}{Problem Statement}
+    \begin{block}{Core Objective}
+        Given a document corpus $D = \{d_1, d_2, ..., d_n\}$ and a user query $q$, the goal is to identify and rank a subset of relevant documents $D' \subset D$ that satisfy the information need expressed in $q$.
+    \end{block}
+
+    \vspace{0.5cm}
+    \textbf{Key Components:}
+    \begin{itemize}
+        \item \textbf{Input:}
+              \begin{itemize}
+                  \item A static collection of scientific documents (Cranfield collection).
+                  \item Natural language queries (unstructured).
+              \end{itemize}
+        \item \textbf{Process:} Document analysis, indexing, and relevance ranking.
+        \item \textbf{Output:} An ordered list of documents ranked by a relevance score $RSV(d, q)$.
+    \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Key Challenges}
+    \begin{enumerate}
+        \item \textbf{Vocabulary mismatch}\\
+              \small Same meaning, different words (synonyms, word forms) $\Rightarrow$ keyword overlap is limited.
+        \item \textbf{Dense technical abstracts}\\
+              \small Important information is spread across sentences $\Rightarrow$ needs context, not only keywords.
+        \item \textbf{Precision-Recall Trade-off}\\
+              \small Exact match is precise but may miss paraphrases; semantic match is broader but can drift.
+    \end{enumerate}
+    \smallskip
+    \textit{Therefore, we use a hybrid retrieval approach (sparse + dense) with rank fusion.}
+
+\end{frame}
+
+
+
+\begin{frame}{Project Objectives}
+    \begin{itemize}
+        \item \textbf{Build two retrieval pipelines:}
+              \begin{itemize}
+                  \item \textbf{Sparse:} Regex + stopwords + stemming $\rightarrow$ BM25+.
+                  \item \textbf{Dense:} BGE-Large embeddings $\rightarrow$ cosine similarity search.
+              \end{itemize}
+        \item \textbf{Combine rankings:} Weighted RRF fusion (and optional feedback: PRF, Rocchio).
+        \item \textbf{Evaluate on Cranfield:} MAP, NDCG@k, P@k, Recall@k using provided qrels.
+    \end{itemize}
+\end{frame}
+
+
+\section{Term Selection}
+
+% Slide 1: Overview + Term types (covers: term type + method)
+\begin{frame}{Term Selection: What is a "Term" in Our System?}
+    Our goal is to convert raw scientific text into indexable units with high \textbf{recall}
+    while keeping precision for technical terms.
+
+    \begin{block}{Two Term Representations}
+        \begin{itemize}
+            \item \textbf{Sparse terms (lexical):} word tokens $\rightarrow$ \textbf{stems}
+                  \quad (Regex tokenization + remove stopwords + Porter stemming).
+            \item \textbf{Dense terms (semantic):} \textbf{dense embeddings}
+                  \quad (BGE-Large encodes the whole text into a vector).
+        \end{itemize}
+    \end{block}
+
+    \vspace{0.2cm}
+    \footnotesize \textit{Why two views? Sparse is strong for exact technical keywords; Dense helps match paraphrases and synonyms.}
+\end{frame}
+
+
+% Slide 2: Sparse details (covers: selection method + filtering strategy)
+\begin{frame}{Sparse Term Selection (Lexical Stream)}
+    \textbf{Tokenization \& Normalization:}
+    \begin{itemize}
+        \item \textbf{Regex Tokenization:} \texttt{r"\textbackslash b[a-zA-Z][\textbackslash w-]*\textbackslash b"}
+              (keeps hyphenated technical terms, e.g., \textit{heat-transfer}).
+        \item \textbf{Porter stemming} to reduce word-form variations
+              (e.g., \textit{pressures} $\rightarrow$ \textit{pressur}).
+    \end{itemize}
+
+    \vspace{0.25cm}
+    \textbf{Filtering (Resolution Power):}
+    \begin{itemize}
+        \item \textbf{Stopword removal:} remove low-discriminative terms (NLTK list).
+        \item \textbf{Length rule:} discard tokens with length $< 2$ to reduce noise.
+    \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Dense "Terms" (Semantic Stream)}
+    In the neural branch, the system does not use discrete words as terms.
+    Instead, it represents text using \textbf{dense embeddings}.
+
+    \begin{itemize}
+        \item \textbf{Embedding model:} \texttt{BAAI/bge-large-en-v1.5} (1024-d vectors).
+        \item \textbf{Before embedding (practical pipeline):}
+              \begin{itemize}
+                  \item \textbf{Text normalization:} clean whitespace / punctuation artifacts, keep technical symbols.
+                  \item \textbf{Model tokenization (internal):} the encoder tokenizes text into subword tokens (model-specific).
+                  \item \textbf{Length handling:} if input exceeds the model limit, it is truncated to the first $L$ tokens.
+              \end{itemize}
+        \item \textbf{What it captures:} latent semantic features (meaning + context).
+        \item \textbf{Benefit:} matches synonyms/paraphrases beyond lexical overlap
+              (e.g., \textit{velocity} $\approx$ \textit{speed}).
+    \end{itemize}
+
+\end{frame}
+
+
+
+% Slide 4: Algorithm (trimmed to core steps; still satisfies "algorithm" requirement)
+\begin{frame}{Term Selection Algorithm (Sparse Stream)}
+    \begin{block}{Algorithm: Build\_Vocabulary}
+        \textbf{Input:} document collection $D$ \hspace{0.8cm}\\
+        \textbf{Output:} vocabulary $V$, with $tf$ and $df$
+        \begin{enumerate}
+            \item $V \leftarrow \emptyset$
+            \item \textbf{for each} document $d \in D$:
+                  \begin{enumerate}
+                      \item $tokens \leftarrow Regex(d)$
+                      \item \textbf{for each} token $t \in tokens$:
+                            \begin{itemize}
+                                \item \textbf{if} $t \notin Stopwords$ \textbf{and} $|t|\ge 2$:
+                                \item \quad $s \leftarrow PorterStem(t)$
+                                \item \quad add $s$ to $V$; update $tf(s,d)$ and $df(s)$
+                            \end{itemize}
+                  \end{enumerate}
+            \item \textbf{return} $V$, $tf(t,d)$ and $df(t)$.
+        \end{enumerate}
+    \end{block}
+\end{frame}
+
+
+% Slide 5: Stats (keep table; make the right side optional to shorten)
+\begin{frame}{Vocabulary Statistics \& Selection Ratio}
+    \textbf{Corpus: Cranfield Collection (1400 documents)}
+
+    \begin{columns}
+        \begin{column}{0.58\textwidth}
+            \begin{table}
+                \centering
+                \small
+                \begin{tabular}{|l|l|}
+                    \hline
+                    \textbf{Metric}              & \textbf{Value}   \\
+                    \hline
+                    Total Raw Tokens             & $\sim$222,731    \\
+                    Raw Unique Terms             & $\sim$7,071      \\
+                    \textbf{Final Indexed Terms} & \textbf{4,226}   \\
+                    \hline
+                    \textbf{Selection Ratio}     & \textbf{59.77\%} \\
+                    \hline
+                \end{tabular}
+            \end{table}
+
+            \vspace{0.15cm}
+            \footnotesize \textbf{Examples (high DF stems):}
+            \begin{itemize}
+                \item \texttt{flow} (DF: 730)
+                \item \texttt{result} (DF: 692)
+                \item \texttt{number} (DF: 571)
+                \item \texttt{pressur} (DF: 552)
+                \item \texttt{effect} (DF: 541)
+            \end{itemize}
+        \end{column}
+
+        \begin{column}{0.42\textwidth}
+            \centering
+            % If slides are too long, you can remove this image.
+            \includegraphics[width=\textwidth]{figures/cranfield_wordcloud.png}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+
+
+
+
+\section{Retrieval Model}
+
+% Slide 1: Hybrid Concept
+\begin{frame}{Hybrid Retrieval Architecture}
+    To address the limitations of single-model approaches, we propose a \textbf{Hybrid Retrieval Model} that fuses lexical matching with semantic understanding.
+
+    \begin{block}{System Components}
+        The retrieval process consists of two parallel pathways:
+        \begin{enumerate}
+            \item \textbf{Sparse Retrieval (Lexical):} Captures exact keyword matches using the probabilistic \textbf{BM25+} model.
+            \item \textbf{Dense Retrieval (Semantic):} Captures contextual meaning using the \textbf{BAAI/bge-large-en-v1.5} embedding model.
+        \end{enumerate}
+    \end{block}
+
+    \textbf{Rationale:}
+    \begin{itemize}
+        \item Sparse models offer high precision for specific technical terms (e.g., "Reynolds number").
+        \item Dense models improve recall by handling synonyms and paraphrasing (e.g., "heat" $\leftrightarrow$ "thermal").
+    \end{itemize}
+\end{frame}
+
+% Slide 1.1: Architecture Flow Visualization (Premium Overhaul)
+\begin{frame}{Hybrid Architecture Flow}
+    \centering
+    \begin{tikzpicture}[
+            scale=0.8, transform shape,
+            node distance=1.1cm and 1.2cm,
+            box/.style={draw=structure.fg, thick, rectangle, rounded corners=3pt, blur shadow, minimum width=2.8cm, minimum height=0.9cm, align=center, fill=structure.fg!5, font=\footnotesize},
+            cloud/.style={draw=gray, thick, ellipse, fill=gray!5, blur shadow, minimum height=0.7cm, font=\footnotesize\bfseries},
+            arrow/.style={-Stealth, thick, draw=gray!80},
+            label/.style={font=\tiny\itshape, gray}
+        ]
+        % Nodes
+        \node (query) [cloud] {User Query $q$};
+
+        % Processors
+        \node (sparse_proc) [box, below left=0.8cm and 0.4cm of query] {\textbf{Lexical Path}\\(Regex, Stopwords, Stemming)};
+        \node (dense_proc) [box, below right=0.8cm and 0.4cm of query] {\textbf{Semantic Path}\\(BGE-Large)};
+
+        % Scorers
+        \node (bm25) [box, below=of sparse_proc] {BM25+ Scorer\\(Sparse Index)};
+        \node (vectordb) [box, below=of dense_proc] {Vector Engine\\(Chroma/HNSW)};
+
+        % Fusion
+        \node (fusion) [box, below=5cm of query, fill=orange!10, draw=orange!70] {Weighted Reciprocal\\Rank Fusion (W-RRF)};
+        \node (results) [cloud, below=0.8cm of fusion] {Final Optimized Ranking};
+
+        % Connectors
+        \draw [arrow] (query.south) -- ++(0,-0.3) -| (sparse_proc.north);
+        \draw [arrow] (query.south) -- ++(0,-0.3) -| (dense_proc.north);
+        \draw [arrow] (sparse_proc) -- (bm25);
+        \draw [arrow] (dense_proc) -- (vectordb);
+        \draw [arrow] (bm25.south) -- ++(0,-0.4) -| (fusion.160);
+        \draw [arrow] (vectordb.south) -- ++(0,-0.4) -| (fusion.20);
+        \draw [arrow] (fusion) -- (results);
+
+        % Annotations
+        \node [label, left=0.1cm of sparse_proc] {Probabilistic};
+        \node [label, right=0.1cm of dense_proc] {Contextual};
+    \end{tikzpicture}
+\end{frame}
+
+% Slide 2
+\begin{frame}{1. Sparse Retrieval: BM25+}
+    Standard BM25 often penalizes long documents excessively. We utilize \textbf{BM25+ (BM25 Plus)}, an improved variant derived from the Probabilistic Relevance Framework.
+
+    \begin{itemize}
+        \item \textbf{Core Idea:} Probabilistic lexical matching based on term frequency, document frequency, and length normalization.
+        \item \textbf{Key Improvement:} A lower-bound correction that prevents long documents from being unfairly down-ranked.
+        \item \textbf{Implementation:} Utilizes the \texttt{rank\_bm25} library with optimized inverted indexing in SQLite.
+    \end{itemize}
+\end{frame}
+
+% Slide 4: Dense Model Description
+\begin{frame}{2. Dense Retrieval: Vector Space Model}
+    We model documents and queries as vectors in a high-dimensional semantic space.
+
+    \begin{itemize}
+        \item \textbf{Embedding Model:} \texttt{BAAI/bge-large-en-v1.5}
+              \begin{itemize}
+                  \item Selected for its high performance on the MTEB benchmark.
+                  \item Dimension: 1024.
+              \end{itemize}
+        \item \textbf{Similarity Measure:} \textbf{Cosine Similarity} is used to rank candidates.
+        \item \textbf{Indexing:} Vectors are stored and queried using \textbf{ChromaDB} with HNSW (Hierarchical Navigable Small World) for efficient approximate nearest neighbor search.
+    \end{itemize}
+\end{frame}
+
+\section{Ranking Formulas}
+
+\begin{frame}{Term Weighting Component: IDF}
+    The core weighting component used in our BM25+ ranking model is the \textbf{Probabilistic IDF}.
+
+    \begin{block}{Probabilistic IDF}
+        \large
+        This term weighting penalizes terms that occur in many documents, while boosting rare and informative terms:
+        \begin{equation*}
+            \text{IDF}(t) = \log \left( \frac{N - df(t) + 0.5}{df(t) + 0.5} + 1 \right)
+        \end{equation*}
+    \end{block}
+
+    \vspace{0.4cm}
+    \textbf{Notation:}
+    \begin{itemize}
+        \item $N$: total number of documents in the collection.
+        \item $df(t)$: document frequency (number of documents containing term $t$).
+        \item $+0.5$: RSJ smoothing to stabilize the ratio for very small/large $df(t)$.
+        \item outer $+1$: ensures \textbf{non-negative IDF} even for very frequent terms.
+    \end{itemize}
+\end{frame}
+
+% Slide: BM25+ Formula
+\begin{frame}{1. Sparse Scoring Function: BM25+}
+    We use \textbf{BM25+}, which adds  (\(\delta\)) to the TF-length normalization so long documents that match query terms are not scored near zero.
+
+
+    \begin{block}{BM25+ Formula}
+        Given a query $Q$ with terms $q_1, ..., q_n$, the score is:
+        \vspace{-0.2cm}
+        \begin{equation*}
+            \text{Score}_{\text{BM25+}}(D, Q) = \sum_{i=1}^{n} \text{IDF}(q_i)\cdot
+            \left[
+                \frac{f(q_i, D)\cdot (k_1 + 1)}
+                {f(q_i, D) + k_1 \left(1 - b + b \cdot \frac{|D|}{avgdl}\right)}
+                + \delta
+                \right]
+        \end{equation*}
+    \end{block}
+
+    \vspace{0.2cm}
+    \textbf{Notation and Parameters:}
+    \begin{itemize}
+        \item $f(q_i, D)$: raw term frequency of $q_i$ in document $D$.
+        \item $|D|$: document length (number of tokens); $avgdl$: average document length in the collection.
+        \item $k_1 = 1.5$: TF saturation parameter.
+        \item $b = 0.75$: length normalization parameter.
+        \item $\delta = 1.0$: lower-bound correction term to reduce over-penalization of long documents.
+    \end{itemize}
+\end{frame}
+
+
+
+% Slide 6: Cosine Similarity Formula (Không đổi)
+\begin{frame}{2. Dense Scoring Function: Cosine Similarity}
+    For the semantic component, we employ the \textbf{BAAI/bge-large-en-v1.5} model to encode text into 1024-dimensional vectors.
+
+    \begin{block}{Geometric Scoring}
+        The relevance score is the cosine of the angle between the query vector $\vec{V}_Q$ and the document vector $\vec{V}_D$:
+
+        \begin{equation*}
+            \text{Score}_{\text{Dense}}(D, Q) = \cos(\theta) = \frac{\vec{V}_Q \cdot \vec{V}_D}{\|\vec{V}_Q\| \|\vec{V}_D\|}
+        \end{equation*}
+    \end{block}
+
+    \textbf{Why Cosine?}
+    \begin{itemize}
+        \item It is length-invariant (magnitude of vectors does not affect the score).
+        \item It captures semantic proximity rather than just keyword overlap.
+    \end{itemize}
+\end{frame}
+
+% Slide 7: Fusion Formula (Không đổi)
+\begin{frame}{3. Final Ranking: Weighted RRF}
+    To combine the disparate scoring scales of BM25+ (unbounded) and Cosine ([-1, 1]), we use rank-based fusion.
+
+    \begin{block}{Weighted Reciprocal Rank Fusion}
+        \begin{equation*}
+            \text{RRF}(D) = \sum_{j \in M} w_j \cdot \frac{1}{k + r_j(D)}
+        \end{equation*}
+    \end{block}
+
+    \textbf{Configuration (Best Pipeline):}
+    \begin{itemize}
+        \item \textbf{Smoothing Constant ($k$):} $20$.
+        \item \textbf{Components ($M$) \& Weights ($w_j$):}
+              \begin{itemize}
+                  \item \textbf{Sparse (BM25+):} $w_{sp} = 0.3$ (Precision anchor).
+                  \item \textbf{Dense (BGE-Large):} $w_{de} = 0.7$ (Recall driver).
+              \end{itemize}
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Example: End-to-End Scoring (Sparse + Dense + Fusion)}
+    \small
+    \textbf{Query:} $Q=\{q\}$ \hfill
+    $\delta=1,\; k=20,\; w_{sp}=0.3,\; w_{de}=0.7$
+
+    \vspace{0.2cm}
+    \begin{block}{Sparse (BM25+)}
+        Assume: $f(q,D)=1,\; |D|=2\,avgdl,\; \text{IDF}(q)=2.0$
+        \[
+            \text{BM25}(q,D)\approx 0.45
+            \;\Rightarrow\;
+            \text{BM25+}(q,D)=\boxed{1.45}
+        \]
+    \end{block}
+
+    \vspace{-0.1cm}
+    \begin{block}{Dense (Cosine Similarity)}
+        L2-normalized embeddings:
+        \[
+            \text{Score}_{Dense}(D,Q)=\cos(\theta)=\boxed{0.62}
+        \]
+    \end{block}
+
+    \vspace{-0.1cm}
+    \begin{block}{Final Ranking (Weighted RRF)}
+        Assume ranks: $r_{sp}(D)=5,\; r_{de}(D)=2$
+        \[
+            \text{RRF}(D)
+            =0.3\cdot\frac{1}{20+5}
+            +0.7\cdot\frac{1}{20+2}
+            =\boxed{0.0438}
+        \]
+    \end{block}
+\end{frame}
+
+
+\section{Indexing \& Query Processing}
+
+% Slide 1: Strategy (Context)
+\begin{frame}{Indexing Strategy: Document-Level Indexing}
+    Before indexing, documents are represented at the \textbf{document level} to keep both sparse and dense components consistent.
+
+    \begin{block}{Document-Level Configuration}
+        \begin{itemize}
+            \item \textbf{Unit of Indexing:} Full abstract.
+            \item \textbf{Dense Input:} The embedding model encodes the entire abstract.
+            \item \textbf{Sparse Input:} BM25+ is computed over the same document text.
+        \end{itemize}
+    \end{block}
+
+    \textbf{Implication:}
+    \begin{itemize}
+        \item The system indexes \textit{documents}, not chunks, simplifying evaluation.
+        \item Preserves the full semantic context required for accurate vector embedding.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{1. Index Data Structures}
+    We use a \textbf{dual-index} setup for hybrid retrieval (sparse + dense).
+
+    \begin{columns}
+        \begin{column}{0.52\textwidth}
+            \textbf{A. Inverted Index (SQLite)}
+            \begin{itemize}
+                \item \texttt{vocab(term, df)}: global document frequency.
+                \item \texttt{postings(term, doc\_id, tf)}: term occurrences per document.
+                \item \texttt{doc\_metadata(doc\_id, doc\_len)}: document length for BM25+ normalization.
+            \end{itemize}
+            \footnotesize \textit{Used for BM25+ scoring (exact lexical matching).}
+        \end{column}
+
+        \begin{column}{0.48\textwidth}
+            \textbf{B. Vector Index (ChromaDB)}
+            \begin{itemize}
+                \item store \textbf{embedding(doc\_id)}: 1024-d vectors from BGE-Large.
+                \item retrieve top-$k$ nearest vectors by \textbf{cosine similarity}.
+                \item backend: \textbf{HNSW} (ANN search).
+            \end{itemize}
+            \footnotesize \textit{Used for semantic retrieval (meaning-based matching).}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+
+% Slide 2a: Sparse Indexing Algorithm
+\begin{frame}{2a. Indexing Algorithm: Sparse Stream (Lexical)}
+    The lexical indexing process constructs an \textbf{Inverted Index} via statistical accumulation.
+
+    \begin{block}{Phase 1: Local Processing (Per Document $d$)}
+        \begin{itemize}
+            \setlength{\itemsep}{3pt} % Giãn dòng vừa phải
+            \item \textbf{1. Tokenization \& Normalization:}
+                  Extract tokens using Regex pattern $R$, apply Porter Stemming:
+                  $$ d \xrightarrow{\text{Regex}} \text{tokens} \xrightarrow{\text{Stem}} T_d = \{t_1, t_2, ..., t_m\} $$
+
+            \item \textbf{2. Local Statistics Calculation:}
+                  \begin{itemize}
+                      \item Term Frequency: $tf(t, d) = \text{count}(t \in T_d)$
+                      \item Document Length: $|d| = |T_d|$ (Stored for BM25+ normalization)
+                  \end{itemize}
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% Slide 2a: Sparse Indexing Algorithm
+\begin{frame}{2a. Indexing Algorithm: Sparse Stream (Lexical)}
+
+    \begin{block}{Phase 2: Global Aggregation \& Storage (SQLite)}
+        \begin{itemize}
+            \setlength{\itemsep}{3pt}
+            \item \textbf{3. Global Update:} Accumulate Document Frequency ($df$) across corpus:
+                  $ \forall t \in \text{unique}(T_d): df(t) \leftarrow df(t) + 1 $
+
+            \item \textbf{4. Persistence (Relational Schema):}
+                  \begin{itemize}
+                      \item Table \texttt{Vocab}: Insert tuple $(term\_id, term, df)$
+                      \item Table \texttt{Postings}: Insert tuple $(term\_id, doc\_id, tf)$
+                  \end{itemize}
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% Slide 2b: Dense Indexing Algorithm
+\begin{frame}{2b. Indexing Algorithm: Dense Stream (Semantic)}
+    The semantic stream transforms text into high-dimensional vectors for geometric retrieval.
+
+    \begin{block}{Phase 1: Semantic Encoding}
+        For each document $d$, we employ a Transformer-based encoder (BGE-Large):
+        \begin{enumerate}
+            \setlength{\itemsep}{4pt}
+            \item \textbf{Embedding Generation:} Map text to vector space $\mathbb{R}^{1024}$:
+                  $$ \vec{v}_d = \text{Encoder}(d) $$
+            \item \textbf{L2 Normalization:} Normalize to unit length for Cosine Similarity:
+                  $$ \vec{v}_d \leftarrow \frac{\vec{v}_d}{||\vec{v}_d||_2} $$
+        \end{enumerate}
+    \end{block}
+\end{frame}
+
+% Slide 2b: Dense Indexing Algorithm
+\begin{frame}{2b. Indexing Algorithm: Dense Stream (Semantic)}
+    \begin{block}{Phase 2: Vector Indexing (ChromaDB)}
+        Constructing an Approximate Nearest Neighbor (ANN) graph for fast retrieval:
+        \begin{itemize}
+            \setlength{\itemsep}{4pt}
+            \item \textbf{Graph Construction (HNSW):}
+                  \begin{itemize}
+                      \item \textit{Node Insertion:} Add $\vec{v}_d$ as a node in the hierarchical graph.
+                      \item \textit{Edge Creation:} Link to nearest neighbors based on angular distance.
+                  \end{itemize}
+            \item \textbf{Storage:} Persist graph structure \& vectors to \texttt{chroma.sqlite3}.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{3. Query Processing Workflow}
+    When a user submits a query $Q$, the system executes a \textbf{Two-Pass Pipeline}:
+
+    \begin{enumerate}
+        \item \textbf{Pass 1 (Initial Retrieval):}
+              \begin{itemize}
+                  \item Retrieve Top-K docs using Hybrid Search (Sparse BM25+ \& Dense BGE).
+                  \item Fuse results using Weighted RRF.
+              \end{itemize}
+        \item \textbf{Feedback (The "Secret Sauce"):}
+              \begin{itemize}
+                  \item \textbf{Sparse Side (PRF):} Extract top terms from top-3 docs $\rightarrow$ Add to $Q$.
+                  \item \textbf{Dense Side (Rocchio):} Shift vector $\vec{V}_Q$ towards relevant centroids.
+              \end{itemize}
+        \item \textbf{Pass 2 (Final Retrieval):}
+              \begin{itemize}
+                  \item Re-execute search with the Refined Query.
+                  \item Final Ranking based on fused scores.
+              \end{itemize}
+    \end{enumerate}
+\end{frame}
+
+% Slide 5: Lexical Expansion Detail
+\begin{frame}{Query Refinement A: Pseudo-Relevance Feedback (PRF)}
+    To improve recall, the pipeline includes automatic lexical expansion.
+
+    \begin{block}{Mechanism}
+        \begin{enumerate}
+            \item \textbf{Selection:} Analyze the top $k=3$ documents from the initial pass.
+            \item \textbf{Extraction:} Identify top $5$ terms with the highest \textbf{frequency} that are absent in the original query.
+            \item \textbf{Expansion:} Append these terms to the sparse query string.
+            \item \textbf{Effect:} Captures related keywords (e.g., adding "hypersonic" to a query about "high speed flow").
+        \end{enumerate}
+    \end{block}
+\end{frame}
+
+% Slide 6: Semantic Feedback Detail
+\begin{frame}{Query Refinement B: Dense Vector Feedback (Rocchio)}
+    We refine the semantic vector using the \textbf{Rocchio Algorithm} to correct user intent.
+
+    \begin{block}{Rocchio Formula (Blind Feedback)}
+        \begin{equation*}
+            \vec{q}_{new} = \alpha \cdot \vec{q}_{original} + \beta \cdot \frac{1}{|D_{rel}|} \sum_{d \in D_{rel}} \vec{d}
+        \end{equation*}
+    \end{block}
+
+    \textbf{Best Pipeline Configuration:}
+    \begin{itemize}
+        \item \textbf{Top N ($|D_{rel}|$):} 4 documents.
+        \item \textbf{Alpha ($\alpha$):} 0.5 (Balance between original intent).
+        \item \textbf{Beta ($\beta$):} 0.3 (Influence of feedback documents).
+    \end{itemize}
+    \textit{Result: Shifts the query vector towards the cluster of relevant documents in the 1024-dim space.}
+\end{frame}
+
+\section{Testing \& Evaluation}
+
+% Slide 1
+% Slide 1: Experimental Setup (Aligned with Ref)
+\begin{frame}{Experimental Setup: The Cranfield Corpus}
+    We utilize the standard \textbf{Cranfield Collection} for benchmarking our retrieval algorithms.
+
+    \begin{columns}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Corpus Statistics}
+                \begin{itemize}
+                    \item \textbf{Field:} Aerodynamics (English).
+                    \item \textbf{Documents:} 1,400 abstracts.
+                    \item \textbf{Queries:} 225 natural language.
+                    \item \textbf{Qrels:} Human-annotated by domain experts.
+                \end{itemize}
+            \end{block}
+        \end{column}
+
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Graded Relevance Scale (-1--4)}
+                \begin{itemize}
+                    \item \textbf{4:} Complete answer.
+                    \item \textbf{1:} Minimal relevance.
+                    \item \textbf{-1:} Irrelevant.
+                \end{itemize}
+                \footnotesize \textit{Supports both binary \& graded evaluation.}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% Slide: Relevance Example
+\begin{frame}{Relevance Example: Cranfield}
+    \begin{alertblock}{Query (QID 1)}
+        \centering
+        \textit{"similarity laws for stress-taking rubber-like materials"}
+    \end{alertblock}
+
+    \vspace{0.2cm}
+
+    \begin{itemize}
+        \item \textbf{Highly Relevant (Score 4) - Doc 48:} \\
+              \small "\textit{...complete \textbf{similarity laws} are derived for \textbf{stress-taking} mechanisms in \textbf{rubber-like} polymers...}" \\
+              \footnotesize \textit{$\to$ Exact intent match.}
+
+              \vspace{0.3cm}
+
+        \item \textbf{Partially Relevant (Score 2) - Doc 102:} \\
+              \small "\textit{...investigation of \textbf{stress-strain} relations for general \textbf{rubber-like} materials under tension...}" \\
+              \footnotesize \textit{$\to$ Related topic, misses "similarity laws".}
+
+              \vspace{0.3cm}
+
+        \item \textbf{Irrelevant (Score -1) - Doc 486:} \\
+              \small "\textit{...effect of pressure on the \textbf{viscosity} of liquids and the \textbf{flow} of lubricants in journals...}" \\
+              \footnotesize \textit{$\to$ Totally unrelated to rubber-like materials.}
+    \end{itemize}
+
+    \vspace{0.3cm}
+    \centering
+    \footnotesize \textit{This distinction allows us to reward exact answers (NDCG) covering the specific user intent.}
+\end{frame}
+
+% Slide 1.2: Evaluation Metrics Overview
+
+
+\begin{frame}{Evaluation Metrics Strategy}
+    We evaluate the system using the following metrics:
+
+    \begin{block}{Evaluation Metrics}
+        \begin{itemize}
+            \item \textbf{Recall (R):} Fraction of relevant documents that are retrieved.
+            \item \textbf{P@k:} Precision at top-$k$ results.
+            \item \textbf{MAP:} Mean Average Precision -- measures systematic stability.
+            \item \textbf{NDCG:} Normalized Discounted Cumulative Gain -- rewards graded relevance.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+
+
+% --- Insert AFTER the "Experimental Setup" frame in Testing & Evaluation ---
+
+
+
+
+\begin{frame}{Evaluation Metrics: Precision \& Recall}
+    Let $L_q = (d_1, d_2, \dots)$ be the ranked list for query $q$,
+    and $\mathrm{rel}(d_i) \in \{0,1\}$ indicate relevance.
+
+    \begin{block}{Precision@k}
+        \begin{equation*}
+            P@k = \frac{1}{k}\sum_{i=1}^{k} \mathrm{rel}(d_i)
+        \end{equation*}
+    \end{block}
+
+    \begin{block}{Recall@k}
+        Let $R_q$ be the set of all relevant documents for query $q$.
+        \begin{equation*}
+            \mathrm{Recall}@k = \frac{\sum_{i=1}^{k} \mathrm{rel}(d_i)}{|R_q|}
+        \end{equation*}
+    \end{block}
+\end{frame}
+
+
+
+
+
+\begin{frame}{Evaluation Metrics: MAP \& NDCG}
+    \begin{block}{Average Precision (AP@K) and MAP@K}
+        \begin{equation*}
+            AP@K = \frac{1}{|R_q|}\sum_{i=1}^{K} P@i \cdot \mathrm{rel}(d_i)
+        \end{equation*}
+
+        \begin{equation*}
+            MAP@K = \frac{1}{|Q|}\sum_{q \in Q} AP@K
+        \end{equation*}
+    \end{block}
+
+    \begin{block}{NDCG@k}
+        \begin{equation*}
+            DCG@k = \sum_{i=1}^{k}\frac{2^{g_i}-1}{\log_2(i+1)}, \quad
+            NDCG@k = \frac{DCG@k}{IDCG@k}
+        \end{equation*}
+
+        where $g_i$ is the graded relevance of $d_i$ (from Qrels).
+    \end{block}
+\end{frame}
+
+\begin{frame}{Experimental Settings: Cranfield}
+    To achieve the reported results, the following parameters were used for the best pipeline:
+
+    \begin{block}{Preprocessing \& Indexing}
+        \begin{itemize}
+            \item \textbf{Tokenizer:} Regex-based.
+            \item \textbf{Stopwords:} Removed.
+            \item \textbf{Normalization:} Stemming.
+            \item \textbf{Chunk Strategy:} None (Document-level).
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{Retrieval \& Feedback}
+        \begin{itemize}
+            \item \textbf{Sparse:} BM25+ / \textbf{Dense:} BGE-Large (Weights: 0.3 / 0.7).
+            \item \textbf{PRF:} 3 documents, 5 terms.
+            \item \textbf{Rocchio:} $\alpha = 0.5$, $\beta = 0.3$.
+            \item \textbf{Fusion:} Weighted RRF.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Performance Comparison}
+    Baselines: BM25-only, Dense-only; Proposed: Hybrid (BM25+ + Dense + W-RRF + optional feedback).
+
+    \begin{table}[]
+        \centering
+        \begin{tabular}{|l|c|c|c|c|}
+            \hline
+            \textbf{Method}        & \textbf{MAP@100} & \textbf{NDCG@20} & \textbf{P@5}    & \textbf{Recall@20} \\ \hline
+            Baseline 1 (BM25)      & 0.2815           & 0.3602           & 0.2960          & 0.4993             \\ \hline
+            Baseline 2 (Dense)     & 0.3621           & 0.4425           & 0.3724          & 0.5844             \\ \hline
+            \textbf{Hybrid (Ours)} & \textbf{0.3956}  & \textbf{0.4661}  & \textbf{0.3973} & \textbf{0.6024}    \\ \hline
+        \end{tabular}
+        \caption{Comparative results of retrieval effectiveness (Cranfield).}
+    \end{table}
+
+    \textbf{Observations:}
+    \begin{itemize}
+        \item \textbf{Hybrid Impact:} Integrating semantic vectors significantly improves Recall (finding paraphrased concepts).
+        \item \textbf{PRF Effect:} Query expansion boosts MAP by retrieving relevant documents that lack exact keyword overlap.
+    \end{itemize}
+\end{frame}
+
+
+% Slide 4
+
+% -------- Case Analysis: Best --------
+\begin{frame}{Case Analysis: Best Queries (Cranfield)}
+    \scriptsize
+
+    \begin{block}{QID 15 \;\;| AP = 1.0000 \;\;| Found 2/2}
+        \textit{"material properties of photoelastic materials..."}\\
+        \begin{itemize}
+            \item \textcolor{green!70!black}{\textbf{Doc 462 (REL:3):}} Summarizes "optical and physical properties"  including "modulus of elasticity" and "material fringe value" for photoelastic materials.
+            \item \textcolor{green!70!black}{\textbf{Doc 463 (REL:1):}} Investigates "physical properties of plastics"  and "optical sensitivity of materials" for photothermoelastic applications.
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{QID 78 \;\;| AP = 1.0000 \;\;| Found 3/3}
+        \textit{"...kink in the surge line of a multi-stage axial compressor..."}\\
+        \begin{itemize}
+            \item \textcolor{green!70!black}{\textbf{Doc 589 (REL:3):}} Analyzes "stall and surge phenomena"  using "hot wire anemometer data on a multistage compressor".
+            \item \textcolor{green!70!black}{\textbf{Doc 588 (REL:2):}} Addresses "intermediate speed compressor surge"  in "high pressure ratio multistage axial flow compressors".
+            \item \textcolor{green!70!black}{\textbf{Doc 590 (REL:3):}} Uses "test data in the performance analysis"  to study "axial flow compressor performance" and stage matching.
+        \end{itemize}
+    \end{block}
+
+\end{frame}
+
+\begin{frame}{Case Analysis: Worst Queries (Cranfield)}
+    \scriptsize
+
+    \begin{block}{Failure Case (QID: End-Plate) \;\;| AP = 0.0000 \;\;| Found 0/1}
+        \textit{"what size of end plate can be safely used to simulate two-dimensional flow condi..."}\\
+        \begin{itemize}
+            \item \textcolor{orange!90!black}{\textbf{Doc 751 (Noise):}} Discusses "effects of end plates on the three dimensional separated flow" but admits results are "by no means exhaustive".
+            \item \textcolor{red!80!black}{\textbf{Doc 1370 (Error):}} Focuses on "viscous incompressible fluid near the leading edge of a semi infinite flat plate" using "Oseen linearization".
+            \item \textcolor{red!80!black}{\textbf{Doc 788 (Error):}} Focuses on "boundary layer theory for semi infinite cylinders" and "velocity distribution" via the Pohlhausen method.
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{Failure Case (QID: Kinetic Theory) \;\;| AP = 0.0000 \;\;| Found 0/3}
+        \textit{"what are the details of the rigorous kinetic theory of gases..."}\\
+        \begin{itemize}
+            \item \textcolor{red!80!black}{\textbf{Doc 317 (Error):}} Discusses "non equilibrium flow of an ideal dissociating gas" and "vibrational degrees of freedom".
+            \item \textcolor{red!80!black}{\textbf{Doc 110 (Error):}} Introduction to "dissociating gas" and "oblique shock wave relations".
+            \item \textcolor{red!80!black}{\textbf{Doc 1252 (Error):}} Investigates "chemical and vibrational equilibrium behind a strong normal shock wave".
+        \end{itemize}
+    \end{block}
+
+\end{frame}
+
+\begin{frame}{Ablation Studies (Cranfield)}
+    We analyzed the contribution of each component to the final performance.
+
+    \begin{table}[]
+        \small
+        \centering
+        \begin{tabular}{|l|c|c|l|}
+            \hline
+            \textbf{Experiment} & \textbf{MAP@100} & \textbf{Delta}           \\ \hline
+            Hybrid (Best)       & \textbf{0.3956}  & -                        \\ \hline
+            Without PRF         & 0.3868           & \textcolor{red}{-2.2\%}  \\ \hline
+            With Rerank         & 0.2593           & \textcolor{red}{-34.5\%} \\ \hline
+        \end{tabular}
+        \caption{Impact of Query Expansion and Reranking on Cranfield.}
+    \end{table}
+
+    \vspace{0.2cm}
+    \begin{alertblock}{Key Findings}
+        \begin{itemize}
+            \item \textbf{PRF helps":} Removing it causes a slight drop, confirming that adding expansion terms helps recall without hurting core precision too much.
+            \item \textbf{Reranking Failure:} MS-MARCO MiniLM (general purpose) struggles on specialized Aerodynamics text, proving that \textit{general} rerankers may not capture domain nuances without fine-tuning.
+        \end{itemize}
+    \end{alertblock}
+\end{frame}
+
+
+\section{Application on Medical Domain}
+
+% Slide 1: Dataset Specification & Acquisition Strategy
+\begin{frame}{PubMed Dataset: Scale \& Acquisition}
+    \begin{columns}
+        \begin{column}{0.5\textwidth}
+            \begin{block}{Corpus Metrics}
+                \begin{itemize}
+                    \item \textbf{Queries:} 200 clinical queries.
+                    \item \textbf{Documents:} 3,134 PubMed OA papers.
+                    \item \textbf{Relevance Pairs:} 4,400 qrels.
+                \end{itemize}
+            \end{block}
+            \begin{exampleblock}{Acquisition Strategy}
+                \centering
+                \large \textbf{Only use PubMed (API)} $\to$ \textbf{Open Access (PMC)}
+            \end{exampleblock}
+        \end{column}
+        \begin{column}{0.5\textwidth}
+            \centering
+            % Improved TikZ: Database Cylinders
+            \begin{tikzpicture}[scale=0.8, transform shape,
+                    db/.style={cylinder, shape border rotate=90, draw=blue!50!black, aspect=0.25, fill=blue!10, minimum width=1.5cm, minimum height=1.2cm, font=\scriptsize\bfseries, align=center},
+                    arr/.style={-Latex, thick, draw=gray!60}
+                ]
+                \node (p) [db] {PubMed\\(API)};
+                \node (oa) [db, below=0.5cm of p] {Open Access\\(PMC)};
+
+                \node (out) [cylinder, shape border rotate=90, draw=structure.fg, aspect=0.25, fill=structure.fg!10, right=1.5cm of oa, blur shadow, align=center, minimum width=2.0cm, minimum height=2.5cm, font=\small\bfseries] {Simplified\\Corpus};
+
+                \draw[arr] (p.east) -- (out.west);
+                \draw[arr] (oa.east) -- (out.west);
+
+                \node[below=0.1cm of out, font=\tiny\itshape, text=structure.fg] {High Precision};
+            \end{tikzpicture}
+        \end{column}
+    \end{columns}
+    \vspace{0.2cm}
+    \textit{\footnotesize Distilled from 10k+ uncurated documents into a high-precision medical benchmark.}
+\end{frame}
+
+% Slide 2: Engineering & Transformation
+\begin{frame}[fragile]{Data Engineering \& Transformation}
+    \centering
+    \begin{tikzpicture}[node distance=1.5cm, auto,
+            block/.style={rectangle, draw=blue!50, fill=blue!10, thick, rounded corners, minimum height=1.2cm, minimum width=2.5cm, font=\small\bfseries, drop shadow},
+            arrow/.style={-Latex, thick, draw=gray!70}
+        ]
+        % Nodes
+        \node (json) [block, fill=yellow!10] {Raw JSON};
+        \node (process) [right=of json, circle, draw=orange!50, fill=orange!10, thick, minimum size=1cm] {$\oplus$};
+        \node (output) [block, right=of process, fill=green!10] {Doc Text};
+
+        % Edges
+        \draw[arrow] (json) -- node[above, font=\tiny] {Extract} (process);
+        \draw[arrow] (process) -- node[above, font=\tiny] {Flatten} (output);
+
+        % Labels
+        \node[below=0.2cm of json, font=\tiny, align=center] {pmc.json\\(Nested Struct)};
+        \node[below=0.2cm of output, font=\tiny, align=center] {ID.txt\\(Title + Abstract)};
+    \end{tikzpicture}
+
+    \vspace{0.5cm}
+
+    \begin{columns}[t]
+        \begin{column}{0.48\textwidth}
+            \begin{lstlisting}[language=Java, basicstyle=\tiny\ttfamily, frame=single, backgroundcolor=\color{gray!5}, title={Source Sample}]
+{
+  "id": "PMID36368499",
+  "title": "A benchmark for...",
+  "abstract": "The hypothalamus is...",
+  "journal": "NeuroImage"
+}
+            \end{lstlisting}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Transformation Logic}
+                \small
+                \begin{itemize}
+                    \item \textbf{Input:} \texttt{title} $\oplus$ \texttt{abstract}
+                    \item \textbf{Output:} Plain text file named by \texttt{PMID}.
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% Slide 3: Corpus Insights (EDA)
+\begin{frame}{Corpus Analysis: Data-Driven Insights}
+    % Top: Two graphs side-by-side
+    \begin{columns}
+        \begin{column}{0.5\textwidth}
+            \centering
+            \includegraphics[height=4.0cm]{relevance_dist.png}
+        \end{column}
+        \begin{column}{0.5\textwidth}
+            \centering
+            \includegraphics[height=4.0cm]{keyword_freq.png}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.3cm}
+
+    % Bottom: WordCloud centered
+    \centering
+    \textbf{\footnotesize Corpus WordCloud} \\
+    \includegraphics[height=2.5cm]{figures/wordcloud.png}
+    \vspace{0.1cm}
+\end{frame}
+
+% Slide 3.5: Dataset Comparison
+\begin{frame}{Dataset Comparison: Structural Differences}
+    \begin{table}[]
+        \centering
+        \small
+        \begin{tabular}{l|c|c}
+            \toprule
+            \textbf{Feature}        & \textbf{Cranfield}  & \textbf{PubMed 3K}       \\ \midrule
+            \textbf{Domain}         & Aerodynamics        & Biomedical (ML)          \\ \hline
+            \textbf{Total Docs}     & 1,400               & 3,134                    \\
+            \textbf{Avg Doc Length} & 168 words           & \textbf{245 words}       \\ \hline
+            \textbf{Query Style}    & Natural Language    & Keywords/Phrases         \\
+            \textbf{Avg Query Len}  & \textbf{18.0 words} & \textbf{6.2 words}       \\ \hline
+            \textbf{Rel. Density}   & 7.2 docs/query      & \textbf{20.0 docs/query} \\
+            \bottomrule
+        \end{tabular}
+        \caption{Contrast in query structure and relevance density.}
+    \end{table}
+
+    \begin{alertblock}{Key Insight}
+        \small
+        Cranfield requires handling \textbf{long, verbose queries}, whereas PubMed focuses on \textbf{short, dense keywords}.
+    \end{alertblock}
+
+\end{frame}
+
+
+% Slide 4: Ground Truth Generation (Funnels & Tiers)
+\begin{frame}{Synthetic Ground Truth Generation}
+    \begin{columns}
+        \begin{column}{0.48\textwidth}
+            \centering
+            % Improved TikZ: Vertical Pipeline
+            \begin{tikzpicture}[scale=0.8, transform shape,
+                    box/.style={draw, rounded corners, fill=white, drop shadow, align=center, font=\scriptsize, minimum width=3.5cm, inner sep=5pt},
+                    arrow/.style={-Latex, ultra thick, structure.fg!80}
+                ]
+                % Nodes
+                \node (s1) [box, top color=blue!5, bottom color=blue!15, draw=blue!50] {\textbf{1. Acquisition}\\ \tiny (Templates + API)};
+                \node (s2) [box, below=0.6cm of s1, top color=orange!5, bottom color=orange!15, draw=orange!50] {\textbf{2. Neural Distillation}\\ \tiny (S-PubMedBERT Ranking)};
+                \node (s3) [box, below=0.6cm of s2, top color=blue!5, bottom color=blue!15, draw=blue!50] {\textbf{3. Lexical Verification}\\ \tiny (Keyword Gate)};
+                \node (s4) [box, below=0.6cm of s3, top color=green!5, bottom color=green!15, draw=green!50!black] {\textbf{4. Gold Qrels}\\ \tiny (Final Benchmark)};
+
+                % Arrows
+                \draw[arrow] (s1) -- (s2);
+                \draw[arrow] (s2) -- (s3);
+                \draw[arrow] (s3) -- (s4);
+
+                % Icons/Text on side
+                \node[right=0.2cm of s2, font=\tiny, text width=1.5cm, gray] {Semantic\\Filtering};
+                \node[right=0.2cm of s3, font=\tiny, text width=1.5cm, gray] {Precision\\Check};
+            \end{tikzpicture}
+        \end{column}
+        \begin{column}{0.52\textwidth}
+            \begin{block}{Tiered Confidence Mapping}
+                \scriptsize
+                \begin{itemize}
+                    \item \textbf{Score 4 (Gold):} Neural + Lexical match.
+                    \item \textbf{Score 3 (Strong):} Neural Ranks 3--6.
+                    \item \textbf{Score 2 (Weak):} Neural Ranks 7--12.
+                    \item \textbf{Score 1 (Context):} Ranks 13--20.
+                \end{itemize}
+            \end{block}
+            \footnotesize \textit{Validated using S-PubMedBert \& keyword alignment.}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% Slide: Relevance Example PubMed
+\begin{frame}{Relevance Example: PubMed (QID 26)}
+    \begin{alertblock}{Query}
+        \centering
+        \textit{"artificial intelligence in ophthalmology for disease screening..."}
+    \end{alertblock}
+
+    \vspace{0.1cm}
+
+    \begin{itemize}
+        \item \textbf{Highly Relevant (Score 4) - PMID32532762:} \\
+              \small "\textit{...emerging applications in \textbf{ophthalmology} for \textbf{disease screening} and diagnosis using \textbf{Artificial Intelligence}...}" \\
+              \footnotesize \textit{$\to$ Perfect match for domain and task.}
+
+              \vspace{0.2cm}
+
+        \item \textbf{Partially Relevant (Score 2) - PMID36937202:} \\
+              \small "\textit{...autonomous \textbf{AI}-enabled systems for autonomously \textbf{screening} major eye diseases...}" \\
+              \footnotesize \textit{$\to$ Focuses on screening, but general AI system context.}
+
+              \vspace{0.2cm}
+
+        \item \textbf{Marginal/Context (Score 1) - PMID38613555:} \\
+              \small "\textit{...road to robust and automated \textbf{strain measurements}...}" \\
+              \footnotesize \textit{$\to$ Technical automation, related to AI screening context but low specificity.}
+    \end{itemize}
+\end{frame}
+
+% -------- Case Analysis: Best (PubMed) --------
+\begin{frame}{Case Analysis: Best Queries (PubMed-3K)}
+    \scriptsize
+
+    \begin{block}{QID 26 \;\;| AP = 0.9406 \;\;| Found 20/20}
+        \textit{"artificial intelligence in ophthalmology for disease screening..."}\\
+        \begin{itemize}
+            \item \textcolor{green!70!black}{\textbf{PMID32532762 (REL:3):}} Focus on "emerging applications in ophthalmology"  and AI research for "screening and diagnosis".
+            \item \textcolor{green!70!black}{\textbf{PMID39359529 (REL:2):}} Mentions "transforming ophthalmic care through automated screening"  and "AI techniques... to major eye diseases".
+            \item \textcolor{green!70!black}{\textbf{PMID36937202 (REL:2):}} Highlights "extensive applications of artificial intelligence (AI)"  and "autonomous AI-enabled systems... for autonomously screening".
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{QID 194 \;\;| AP = 0.9299 \;\;| Found 20/20}
+        \textit{"gamification in physical therapy using vr..."}\\
+        \begin{itemize}
+            \item \textcolor{green!70!black}{\textbf{PMID32488636 (REL:3):}} Design of "engaging serious virtual reality (VR) games"  using "gamification principles".
+            \item \textcolor{green!70!black}{\textbf{PMID40022760 (REL:3):}} "VR rehabilitation" as an alternative to "conventional therapy"  for "upper limb motor function".
+            \item \textcolor{green!70!black}{\textbf{PMID40932883 (REL:1):}} Evaluates "patient satisfaction and tolerance of VR rehabilitation"  in clinical practice.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% -------- Case Analysis: Worst (PubMed) --------
+\begin{frame}{Case Analysis: Worst Queries (PubMed-3K)}
+    \scriptsize
+
+    \begin{block}{QID 174 \;\;| AP = 0.0574 \;\;| Found 4/20}
+        \textit{"detecting cyber attacks on hospital networks..."}\\
+        \begin{itemize}
+            \item \textcolor{green!70!black}{\textbf{PMID35528964 (REL: 4):}} "identifying security/privacy risks within clinical notes".
+            \item \textcolor{red!80!black}{\textbf{PMID31310566 (Error):}} "neural NLP algorithm on data from both known and heldout hospitals".
+            \item \textcolor{red!80!black}{\textbf{PMID41301165 (Error):}} "identify threshold alarm signal patterns before the onset of critical illness".
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{QID 136 \;\;| AP = 0.0354 \;\;| Found 5/20}
+        \textit{"variant calling using deep learning..."}\\
+        \begin{itemize}
+            \item \textcolor{red!80!black}{\textbf{PMID31794016 (Error):}} "methodically reviews the literature on deep learning (DL) for natural language processing (NLP)".
+            \item \textcolor{red!80!black}{\textbf{PMID33748163 (Error):}} "train a convolutional neural network on a dataset containing images of skin lesions".
+            \item \textcolor{green!70!black}{\textbf{PMID38613555 (REL: 1):}} "Road to Robust and Automated Strain Measurements" (Genomics Focus).
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Experimental Settings: PubMed}
+    The PubMed adaptation uses a slightly different configuration to handle larger, more specialized medical literature.
+
+    \begin{block}{Preprocessing \& Indexing}
+        \begin{itemize}
+            \item \textbf{Tokenizer:} Regex-based.
+            \item \textbf{Stopwords:} Removed.
+            \item \textbf{Normalization:} Stemming.
+            \item \textbf{Chunk Strategy:} None (Full abstract).
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{Retrieval \& Feedback}
+        \begin{itemize}
+            \item \textbf{Sparse:} BM25+ / \textbf{Dense:} BGE-Large (Weights: 0.25 / 0.75).
+            \item \textbf{Rocchio:} $\alpha = 0.5$, $\beta = 0.3$.
+            \item \textbf{Fusion:} Weighted RRF.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+% Slide 3
+\begin{frame}{Evaluation Results (PubMed ML-3K)}
+    % Top: Table
+    \begin{table}[]
+        \centering
+        \small
+        \begin{tabular}{|l|c|c|c|c|}
+            \hline
+            \textbf{Method}        & \textbf{MAP@100} & \textbf{NDCG@20} & \textbf{P@5}    & \textbf{Rec@20} \\ \hline
+            Baseline (BM25)        & 0.3016           & 0.3928           & 0.5020          & 0.3225          \\ \hline
+            Dense Only             & 0.4460           & 0.5301           & 0.6600          & 0.4342          \\ \hline
+            \textbf{Hybrid (Ours)} & \textbf{0.4760}  & \textbf{0.5539}  & \textbf{0.6930} & \textbf{0.4542} \\ \hline
+        \end{tabular}
+        \caption{Comparative performance on the Medical Domain.}
+    \end{table}
+
+    \vspace{0.2cm}
+
+    % Bottom: Columns for Graph and Key Takeaway
+    \begin{columns}
+        \begin{column}{0.65\textwidth}
+            \centering
+            \begin{tikzpicture}[scale=0.9, transform shape]
+                % Grid
+                \draw[gray!20, thin, dashed] (0,0) grid (5.5,4);
+
+                % Axes
+                \draw[->, thick] (0,0) -- (5.5,0) node[right, font=\tiny] {Model};
+                \draw[->, thick] (0,0) -- (0,4.5) node[above, font=\tiny] {Score};
+
+                % Y-axis labels
+                \foreach \y/\lbl in {0/0.0, 1/0.2, 2/0.4, 3/0.6, 4/0.8}
+                \draw (0,\y) -- (-0.1,\y) node[left, font=\tiny] {\lbl};
+
+                % Bars - BM25 (P@5=0.502)
+                \draw[fill=blue!40, draw=blue!70] (0.4,0) rectangle (0.65, 1.51); % MAP
+                \draw[fill=orange!40, draw=orange!70] (0.65,0) rectangle (0.9, 1.96); % NDCG
+                \draw[fill=green!40, draw=green!70] (0.9,0) rectangle (1.15, 1.61); % Rec
+                \draw[fill=purple!40, draw=purple!70] (1.15,0) rectangle (1.4, 2.51); % P@5
+
+                % Bars - Dense (P@5=0.660)
+                \draw[fill=blue!40, draw=blue!70] (2.1,0) rectangle (2.35, 2.23); % MAP
+                \draw[fill=orange!40, draw=orange!70] (2.35,0) rectangle (2.6, 2.65); % NDCG
+                \draw[fill=green!40, draw=green!70] (2.6,0) rectangle (2.85, 2.17); % Rec
+                \draw[fill=purple!40, draw=purple!70] (2.85,0) rectangle (3.1, 3.30); % P@5
+
+                % Bars - Hybrid (P@5=0.693)
+                \draw[fill=blue!40, draw=blue!70] (3.8,0) rectangle (4.05, 2.38); % MAP
+                \draw[fill=orange!40, draw=orange!70] (4.05,0) rectangle (4.3, 2.77); % NDCG
+                \draw[fill=green!40, draw=green!70] (4.3,0) rectangle (4.55, 2.27); % Rec
+                \draw[fill=purple!40, draw=purple!70] (4.55,0) rectangle (4.8, 3.47); % P@5
+
+                % Labels
+                \node[below, font=\tiny] at (0.9,0) {BM25};
+                \node[below, font=\tiny] at (2.6,0) {Dense};
+                \node[below, font=\tiny] at (4.3,0) {Hybrid};
+
+                % Legend
+                \draw[fill=blue!40, draw=blue!70] (3.5, 3.8) rectangle (3.7, 4.0) node[right, font=\tiny, black] {MAP@100};
+                \draw[fill=orange!40, draw=orange!70] (3.5, 3.5) rectangle (3.7, 3.7) node[right, font=\tiny, black] {NDCG@20};
+                \draw[fill=green!40, draw=green!70] (3.5, 3.2) rectangle (3.7, 3.4) node[right, font=\tiny, black] {Rec@20};
+                \draw[fill=purple!40, draw=purple!70] (3.5, 2.9) rectangle (3.7, 3.1) node[right, font=\tiny, black] {P@5};
+            \end{tikzpicture}
+        \end{column}
+
+        \begin{column}{0.35\textwidth}
+            \begin{alertblock}{Key Takeaway}
+                \scriptsize
+                The \textbf{Hybrid model} consistently outperforms both lexical and semantic baselines.
+                \begin{itemize}
+                    \item \textbf{+5.8\% NDCG} over Dense.
+                    \item \textbf{+15.5\% Recall} over BM25.
+                \end{itemize}
+                \textit{Dense retrieval provides a critical foundation for medical term mismatch handling.}
+            \end{alertblock}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% Slide 3.1: Optimization Impact
+\begin{frame}{Optimization Impact: Optuna Tuning}
+    We utilized \textbf{Optuna} to fine-tune weighting and scoring parameters, achieving measurable gains over baseline hybrid logic.
+
+    \begin{columns}
+        \begin{column}{0.5\textwidth}
+            \begin{block}{Tuning Configuration}
+                \begin{itemize}
+                    \item \textbf{Trials:} 40 automated trials.
+                    \item \textbf{Best $k_1$:} 2.4599 (default: 1.5).
+                    \item \textbf{Best $b$:} 0.8855 (default: 0.75).
+                    \item \textbf{Weights:} $w_{de}=0.75$ (default: 0.7), $w_{sp}=0.25$ (default: 0.3).
+                \end{itemize}
+            \end{block}
+        \end{column}
+        \begin{column}{0.5\textwidth}
+            \centering
+            \textbf{MAP@100 Progression}
+            \begin{table}
+                \scriptsize
+                \begin{tabular}{|l|c|}
+                    \hline
+                    \textbf{Candidate}      & \textbf{MAP}    \\ \hline
+                    Baseline 1 (BM25)       & 0.2815          \\ \hline
+                    Dense Baseline          & 0.4460          \\ \hline
+                    Hybrid (Untuned)        & 0.4739          \\ \hline
+                    \textbf{Hybrid (Tuned)} & \textbf{0.4760} \\ \hline
+                \end{tabular}
+            \end{table}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% Slide 3.2: Failure Analysis (PRF)
+\begin{frame}{Ablation Studies: What Didn't Work?}
+    We conducted rigorous ablation testing. Two advanced techniques unexpectedly \textbf{degraded} performance on this specific corpus.
+
+    \begin{table}[]
+        \small
+        \centering
+        \begin{tabular}{|l|c|c|l|}
+            \hline
+            \textbf{Experiment} & \textbf{MAP@100} & \textbf{Delta}           \\ \hline
+            Hybrid (Best)       & \textbf{0.4760}  & -                        \\ \hline
+            With PRF            & 0.4185           & \textcolor{red}{-12.0\%} \\ \hline
+            With Rerank         & 0.3457           & \textcolor{red}{-27.4\%} \\ \hline
+        \end{tabular}
+        \caption{Performance drops observed with PRF and BioMed Reranking.}
+    \end{table}
+
+    \vspace{0.2cm}
+    \centering
+    \scriptsize \textit{Conclusion: For this specific task, a well-tuned Hybrid Retriever outperforms complex multi-stage pipelines.}
+\end{frame}
+% -------- Case Analysis: Cranfield (Aerodynamics) --------
+\begin{frame}{Case Analysis: Cranfield (Aerodynamics)}
+    \scriptsize
+
+    \begin{columns}
+        \begin{column}{0.5\textwidth}
+            \begin{block}{QID 15 \;\;| AP = 1.00 \;\;| Found 1/1}
+                \textit{"...material properties of photoelastic materials..."}\\
+                \begin{itemize}
+                    \item \textcolor{green!70!black}{\textbf{Doc 48 (REL:4):}} Dense model successfully bridged \textbf{"photoelasticity"} $\leftrightarrow$ \textbf{"optical sensitivity"}, overcoming lexical mismatch.
+                \end{itemize}
+            \end{block}
+
+            \begin{block}{QID 78 \;\;| High Accuracy \;\;| Found 3/3}
+                \textit{"...kink in the surge line of a multi-stage axial..."}\\
+                \begin{itemize}
+                    \item \textcolor{green!70!black}{\textbf{Multiple Docs:}} Aggregated fragmented cues ("stall", "surge") to capture complex aerodynamic context.
+                \end{itemize}
+            \end{block}
+        \end{column}
+
+        \begin{column}{0.5\textwidth}
+            \begin{block}{QID 'End-Plate' \;\;| Failure Case}
+                \textit{"...what size of end plate can be safely used..."}\\
+                \begin{itemize}
+                    \item \textcolor{red!80!black}{\textbf{Doc 751 (Error):}} \textbf{Negation Failure.} Retrieved doc stating data is "by no means exhaustive", missing the "safely used" constraint.
+                \end{itemize}
+            \end{block}
+
+            \begin{block}{QID 'Kinetic Theory' \;\;| Failure Case}
+                \textit{"...details of the rigorous kinetic theory of gases..."}\\
+                \begin{itemize}
+                    \item \textcolor{red!80!black}{\textbf{Doc 317 (Error):}} \textbf{Topic Drift.} Confused related concepts ("dissociating gas", "shock wave") with the strict theoretical request.
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+% -------- Case Analysis: PubMed (Biomedical) --------
+\begin{frame}{Case Analysis: PubMed (Biomedical)}
+    \scriptsize
+
+    \begin{columns}
+        \begin{column}{0.5\textwidth}
+            \begin{block}{QID 26 \;\;| AP = 0.94 \;\;| Concept Match}
+                \textit{"...artificial intelligence in ophthalmology..."}\\
+                \begin{itemize}
+                    \item \textcolor{green!70!black}{\textbf{Success:}} Correctly prioritized \textbf{"disease screening"} papers (Score 4) over generic AI reviews (Score 2) or engineering papers (Score 1).
+                \end{itemize}
+            \end{block}
+
+            \begin{block}{QID 194 \;\;| AP = 0.92 \;\;| Semantic Bridging}
+                \textit{"...gamification in physical therapy using vr..."}\\
+                \begin{itemize}
+                    \item \textcolor{green!70!black}{\textbf{Success:}} Linked \textbf{"VR games"} to \textbf{"rehabilitation"} even without the exact term "physical therapy".
+                \end{itemize}
+            \end{block}
+        \end{column}
+
+        \begin{column}{0.5\textwidth}
+            \begin{block}{QID 174 \;\;| Failure \;\;| Polysemy}
+                \textit{"...detecting cyber attacks on hospital networks..."}\\
+                \begin{itemize}
+                    \item \textcolor{red!80!black}{\textbf{Error:}} \textbf{Vector Collapse.} Confused "hospital \textbf{networks}" (IT Infrastructure) with "neural \textbf{networks}" (AI models).
+                \end{itemize}
+            \end{block}
+
+            \begin{block}{QID 136 \;\;| AP = 0.035 \;\;| Specificity Lost}
+                \textit{"...variant calling using deep learning..."}\\
+                \begin{itemize}
+                    \item \textcolor{red!80!black}{\textbf{Error:}} \textbf{Smoothing Bias.} Retrieved broad "Deep Learning" reviews instead of specific "Genomics/Variant Calling" techniques.
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+% Slide: Thank You & Q&A
+\begin{frame}{}
+    \centering
+    \vspace{1.5cm}
+    {\Huge\bfseries Thank You!}
+
+    \vspace{1cm}
+    {\Large Questions \& Answers}
+
+    \vspace{1.5cm}
+    \begin{tikzpicture}
+        \node[circle, draw=structure.fg, thick, minimum size=1.5cm, fill=structure.fg!10] {\Large\textbf{?}};
+    \end{tikzpicture}
+\end{frame}
+
+\printbibliography
+\end{document}

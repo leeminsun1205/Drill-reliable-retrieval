@@ -648,7 +648,7 @@ WRRF, reranker checkpoint, candidate budgets, and final policy fixed when
 comparing the variants. BM25+ changes sparse ranks and therefore may change the fused
 direct-chunk candidate set; report candidate Recall@k as well as final F2.
 
-`configs/sparse_screening.yaml` and
+`configs/archive/sparse_screening.yaml` and
 `notebooks/archive/retrieval/kaggle_sparse_bm25_plus_screening.ipynb` implement sparse tuning and
 the matched BM25+ control. The predefined BM25 grid crosses `k1` values
 `0.6/0.9/1.2/1.5` with `b` values `0.4/0.6/0.75`; BM25+ remains fixed at
@@ -1197,7 +1197,6 @@ one stable command such as:
 
 ```bash
 python scripts/run_experiment.py --config configs/bm25.yaml
-python scripts/run_experiment.py --config configs/organizer_two_stage.yaml
 ```
 
 Kaggle paths can be supplied without changing the tracked config:
@@ -1314,7 +1313,7 @@ the organizer or other teams.
 The organizer's extended paper establishes `output_k=2` for the complete
 two-stage baseline and reports top-1/top-2/top-5 ablations. It does not reveal
 the BM25 candidate-pool depth used before reranking. Accordingly,
-`configs/organizer_two_stage.yaml` records final `output_k: 2` but remains a
+`configs/archive/organizer_two_stage.yaml` records final `output_k: 2` but remains a
 non-runnable specification until the missing model and training choices are made
 explicit. `configs/bm25.yaml` is this repository's reproducible BM25 baseline,
 not a claim of exact organizer-code reproduction.
@@ -1983,7 +1982,7 @@ structure treatment. Do not simultaneously change mining policy, objective,
 length budget, and legal representation in the first recovery experiment.
 
 The FPT-style recovery treatment is now implemented separately rather than
-mutating the failed protocol. `configs/hybrid_reranker_fpt_article.yaml` keeps
+mutating the failed protocol. `configs/archive/hybrid_reranker_fpt_article.yaml` keeps
 the selected Khoản–Điểm 448/64 hybrid first stage, but reranks top-100 article
 candidates as complete articles with a 1,024-token pair budget. Training-data
 preparation uses only the deterministic 1,752-query train side. It excludes
@@ -3027,4 +3026,4 @@ while historical input schemas are still 15/41/61/69. This is an explicit
 presentation-count change, not a model/schema migration, an artifact-level
 constant-column audit, or a newly measured experiment. Existing scores remain
 attributed to their original runs. Query legal-marker/citation overlap features
-are retained. See the R6 convention note in `tables_experiment.md`.
+are retained. See R6 in the [historical report snapshot](tables_experiment.md#historical-report-tables).

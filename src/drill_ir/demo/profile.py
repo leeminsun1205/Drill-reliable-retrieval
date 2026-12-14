@@ -62,6 +62,7 @@ def summarize_latency(samples: list[dict]) -> dict:
             "server_total_ms": server.get("total_ms"),
             "server_first_answer_delta_ms": server.get("first_answer_delta_ms"),
             "generation_first_delta_ms": server.get("generation_first_delta_ms"),
+            "provider_first_delta_ms": server.get("provider_first_delta_ms"),
             **{f"stage_{stage}_ms": duration for stage, duration in server.get("stages_ms", {}).items()},
         }.items():
             if value is not None:

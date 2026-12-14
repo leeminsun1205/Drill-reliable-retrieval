@@ -1,4 +1,5 @@
 """Check bounded conversation context and question resolution without API calls."""
+import json
 import sys
 from types import SimpleNamespace
 
@@ -48,17 +49,25 @@ def test_answer_receives_recent_context_and_current_evidence(monkeypatch):
         def __exit__(self, *args):
             pass
         def __iter__(self):
-            yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content='Trả lời mới'))])
+            yield SimpleNamespace(choices=[SimpleNamespace(
+                delta=SimpleNamespace(content='“Bằng chứng mới” [aid=new]'), finish_reason=None,
+            )])
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None), finish_reason='stop')])
     class Client:
         def __init__(self, **kwargs):
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
         def create(self, **kwargs):
             calls.append(kwargs)
             return Stream()
     monkeypatch.setitem(sys.modules, 'openai', SimpleNamespace(OpenAI=Client))
     from drill_ir.demo import answering
     from drill_ir.demo.backend import Evidence
-    monkeypatch.setattr(answering, 'OpenAI', Client)
+    from drill_ir.rag.legal_qa import complete_legal_answer, prepare_legal_answer
+    from drill_ir.rag.provider import OpenAICompatibleProvider
     monkeypatch.setenv('OPENAI_API_KEY', 'fake-key')
     monkeypatch.setenv('OPENAI_MODEL', 'configured-model')
     history = [HistoryTurn(question='Xe máy?', answer='Câu trả lời cũ [aid=old]')]
@@ -66,11 +75,15 @@ def test_answer_receives_recent_context_and_current_evidence(monkeypatch):
         aid='new', text='Bằng chứng mới', law_name='DỰ THẢO LUẬT',
         article_number='1a', article_title='Phạm vi', is_draft=True,
     )
-    result = ''.join(answering.stream_answer('Còn ô tô?', [evidence], history))
-    assert result == 'Trả lời mới'
+    packed = answering.prepare_answer('Còn ô tô?', [evidence], history)
+    result = complete_legal_answer(packed, OpenAICompatibleProvider.from_env)
+    assert result.text == '“Bằng chứng mới” [aid=new]'
     messages = calls[0]['messages']
+    offline = prepare_legal_answer('Còn ô tô?', [evidence], history=history_messages(history))
+    assert messages == list(offline.messages)
     assert messages[1:3] == history_messages(history)
-    assert 'aid=new' in messages[-1]['content']
-    assert 'aid=old' not in messages[-1]['content']
+    assert calls[0]['max_tokens'] == 768
+    source, = json.loads(messages[-1]['content'])['evidence']
+    assert source['aid'] == 'new' and source['text'] == 'Bằng chứng mới'
+    assert (source['law_name'], source['article_number'], source['article_title'], source['is_draft']) == ('DỰ THẢO LUẬT', '1a', 'Phạm vi', True)
     assert 'Lịch sử hội thoại chỉ giúp hiểu ngữ cảnh, không phải căn cứ pháp lý.' in messages[0]['content']
-    assert 'tên văn bản=DỰ THẢO LUẬT | số điều=1a | tên điều=Phạm vi | trạng thái=dự thảo' in messages[-1]['content']

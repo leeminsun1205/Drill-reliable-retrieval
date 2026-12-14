@@ -391,7 +391,7 @@ revision, prefix/instruction, pooling behavior, and whether custom remote code
 was required. The primary comparison uses full embedding dimensions; Matryoshka
 dimension reduction and context lengths above 512 are later ablations.
 
-The standalone screening control uses `configs/dense_screening.yaml` and
+The standalone screening control uses `configs/archive/dense_screening.yaml` and
 `notebooks/archive/retrieval/kaggle_dense_standalone_screening.ipynb`. It evaluates exactly one
 of the seven registered dense encoders per run, with no BM25, fusion, or
 reranker. It requires a verified corpus embedding cache hit and holds seed-42

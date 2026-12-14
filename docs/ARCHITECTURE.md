@@ -10,7 +10,8 @@ fixed token window `448/64`, reference expansion tắt, cross-encoder pool 50
 checkpoint `1234`, LightGBM `enhanced_v2` và multiclass–Ridge. Các kết quả đã lưu
 gắn với cấu hình, split và corpus của từng lần chạy. [Experiment runner](../src/drill_ir/experiment/run.py) · [Baseline](../README.md#current-pipeline-and-measured-result)
 
-FastAPI phục vụ React, readiness ở `/api/health` và NDJSON stream ở `/api/chat`.
+FastAPI phục vụ bản React build từ `demo/dist`, readiness ở `/api/health` và
+NDJSON stream ở `/api/chat`.
 Demo có phân loại phạm vi câu hỏi, rewrite theo lịch sử, yêu cầu làm rõ,
 bằng chứng và sinh câu trả lời qua OpenAI-compatible API. React lưu lịch sử ở
 trình duyệt. Prototype LangGraph chạy qua CLI riêng với dependency được inject.
@@ -23,12 +24,17 @@ Các điểm nối của đường phục vụ hiện tại.
   demo nối tên văn bản, số điều, tên điều và nhãn dự thảo từ corpus theo `aid`.
   Metadata đi vào prompt và panel nguồn. Reference index hiện dùng vị trí mặc
   định để tạo số điều và tiếp tục tắt trong baseline. [Metadata loader](../src/drill_ir/demo/citation_metadata.py) · [Reference index](../src/drill_ir/structure/references.py)
-- Demo adapter lấy xếp hạng Điều và chunk, rồi tạo artifact tạm theo request
-  cho tầng LTR. Giữ parity của ranking bằng fixture trước khi đổi đường chuyển
-  dữ liệu hoặc tối ưu latency. [Demo adapter](../src/drill_ir/demo/pipeline_adapter.py)
-- Prompt demo cắt 5.000 ký tự trên mỗi Điều. Evidence gửi cho model cần được
-  lưu đúng theo đoạn thực tế, với tổng ngân sách token và citation verifier.
-  [Generation](../src/drill_ir/demo/answering.py)
+- Demo adapter truyền các bản ghi xếp hạng Điều và chunk trực tiếp tới
+  feature builder LightGBM. Experiment runner có thể đọc cùng định dạng bản
+  ghi từ artifact JSONL để gọi chung feature builder.
+  [Demo adapter](../src/drill_ir/demo/pipeline_adapter.py) · [Feature builder](../src/drill_ir/analysis/ltr.py)
+- Sau bước chọn tập Điều, demo lấy chunk có điểm cross-encoder cao nhất của
+  từng `aid`. Context builder đóng gói đoạn nguyên văn, metadata, câu hỏi và
+  lịch sử theo ngân sách input. Evidence hiển thị trong FastAPI chứa đúng
+  đoạn đã đưa vào prompt cùng offset để đối chiếu. [Context builder](../src/drill_ir/rag/context.py)
+- `GenerationProvider` tách backend khỏi xử lý bằng chứng. Cổng kiểm tra xác
+  nhận từng quote và `aid` trong context, rồi mới phát câu trả lời hoặc trả về
+  trạng thái thiếu căn cứ. [Provider](../src/drill_ir/rag/provider.py) · [Citation check](../src/drill_ir/rag/answer.py)
 - API xuất timing trong sự kiện kết thúc. CLI đo các phân vị latency của
   lượt trả lời và báo riêng kết quả của các lượt điều hướng.
   [Profiling](execution.md#replay-the-selected-baseline-and-profile-chat)
@@ -77,10 +83,31 @@ sánh cố định và ghi lại chỗ thay đổi body span do budget. `none`, 
 | --- | --- | --- |
 | `src/drill_ir/data/`, `preprocessing/` | Validation, nguồn, schema, normalization và chunking | Tái sử dụng code hiện có. Ingestion PDF/scan nằm ở lớp data khi Phase 11 bắt đầu. |
 | `src/drill_ir/retrieval/`, `reranking/`, `experiment/` | Xây và dùng index, ranking, thí nghiệm tái lập | Giữ BM25, Sentence Transformers, FAISS, RRF và reranker hiện có. Xem Qdrant nếu cần cập nhật index hoặc lọc payload trong serving. |
-| `src/drill_ir/rag/` dự kiến | Evidence, context, provider, citation và workflow chia sẻ | Bắt đầu bằng hàm Python và adapter OpenAI-compatible. Ollama, vLLM và HF trực tiếp có thể thêm sau khi đo hoặc xác định yêu cầu backend. LangGraph dùng cho routing có state và resume. LangChain chỉ dùng tại các tích hợp giảm được mã adapter. |
+| `src/drill_ir/rag/` | Evidence, context, provider và citation chia sẻ | Hàm Python và adapter OpenAI-compatible. LangGraph dùng cho routing có state và resume khi đến phase tương ứng. |
 | `src/drill_ir/evaluation/`, `analysis/` | Đánh giá retrieval, câu trả lời và phân tích lỗi | Dùng engine metric hiện có, thêm evaluator theo `aid` và rubric claim. RAGAS là tùy chọn cho một số metric reference-free. |
-| `src/drill_ir/demo/`, `demo/web/` | HTTP, schema request/response, giao diện chat | Giữ FastAPI + React và NDJSON. Cân nhắc SSE nếu có consumer cần. Dùng SQLite khi cần lưu lịch sử/feedback phía server và đánh giá PostgreSQL theo nhu cầu đồng thời. |
+| `src/drill_ir/demo/`, `demo/` | HTTP, schema request/response, giao diện chat | Giữ FastAPI + React và NDJSON. Cân nhắc SSE nếu có consumer cần. Dùng SQLite khi cần lưu lịch sử/feedback phía server và đánh giá PostgreSQL theo nhu cầu đồng thời. |
 | `data/`, `results/`, `configs/`, `scripts/`, `tests/` | Dữ liệu local, artifact, cấu hình, entry points và kiểm thử | Giữ layout hiện tại. Dùng file versioned cho corpus, checkpoint manifests và kết quả. Data, cache, model weights và secret ở ngoài Git. |
+
+### Ranh giới dùng chung trước Phase 4
+
+- `rag/legal_qa.py` giữ prompt, chuẩn bị context và kiểm tra câu trả lời qua
+  `prepare_legal_answer()` và `complete_legal_answer()`. Adapter FastAPI
+  chuyển lịch sử request sang messages và phát NDJSON. Evaluator offline có
+  thể gọi hai hàm từ `rag/` với cùng `ContextBudget` và provider, thay tập
+  evidence giữa Oracle, Standard và Reranked. [Luồng QA dùng chung](../src/drill_ir/rag/legal_qa.py)
+- `build_ltr_examples_from_records()` dựng feature từ bản ghi trong bộ nhớ.
+  `build_ltr_examples()` đọc artifact rồi gọi cùng hàm. Trên 438 query dev
+  đã lưu, so sánh với phiên bản trước cho kết quả bằng nhau ở cả 57 và 61
+  feature. Model 61 feature đã lưu giữ nguyên điểm, thứ tự và các `aid` được
+  chọn. [Feature builder](../src/drill_ir/analysis/ltr.py) · [Kiểm chứng](execution.md#verify-the-in-memory-ltr-path)
+- Code huấn luyện cross-encoder nằm trong `reranking/`. CLI huấn luyện vẫn
+  hỗ trợ đường dẫn dùng trong notebook và `torchrun`. Retrieval và reranking
+  dùng cùng bộ phân giải thiết bị trong `runtime_resources.py`.
+  [Trainer](../src/drill_ir/reranking/train_cross_encoder.py) · [CLI](../scripts/train_cross_encoder_bce.py)
+- `experiment/run.py` giữ giao thức experiment và stage handoff.
+  `experiment/inference.py` đã dùng lại các hàm đọc/ghi handoff. Khi cần dùng
+  giao thức đó ở entry point khác, có thể tách I/O handoff thành module chung
+  trong `experiment/`. [Runner](../src/drill_ir/experiment/run.py) · [Inference](../src/drill_ir/experiment/inference.py)
 
 Các stage lõi dùng cấu hình model minh bạch và dependency injection. Thiết lập
 deadline theo stage, retry có giới hạn cho lỗi tạm thời trước khi phát output,

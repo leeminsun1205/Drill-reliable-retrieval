@@ -43,6 +43,6 @@ venv/
 
 # Demo frontend
 node_modules/
-/demo/web/dist/
+/demo/dist/
 
-/demo/web/.test-build/
+/demo/.test-build/

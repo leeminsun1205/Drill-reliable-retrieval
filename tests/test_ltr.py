@@ -12,7 +12,7 @@ from drill_ir.analysis import (
     ltr_feature_groups,
 )
 from drill_ir.data import Query
-from drill_ir.analysis.ltr import REFERENCE_FEATURE_NAMES
+from drill_ir.analysis.ltr import REFERENCE_FEATURE_NAMES, build_ltr_examples_from_records
 
 
 class LtrFeatureTest(unittest.TestCase):
@@ -286,6 +286,24 @@ class LtrFeatureTest(unittest.TestCase):
                 feature_schema="enhanced_v2", include_reference_features=True,
             )
             self.assertEqual(legacy["features"].shape, (1, 61))
+            input_files = {
+                "prediction_rows": "predictions.jsonl",
+                "first_stage_rows": "first_stage_predictions.jsonl",
+                "component_rows": "component_rankings.jsonl",
+                "chunk_rows": "reranker_chunk_candidates.jsonl",
+            }
+            records = {key: [json.loads((root / name).read_text(encoding="utf-8"))]
+                       for key, name in input_files.items()}
+            for include_reference_features, expected in [(False, examples), (True, legacy)]:
+                live = build_ltr_examples_from_records(
+                    [Query(1, "Điều 3 quy định gì", (10,))],
+                    **records,
+                    feature_schema="enhanced_v2",
+                    include_reference_features=include_reference_features,
+                )
+                self.assertEqual(live["feature_names"], expected["feature_names"])
+                for key in ("features", "labels", "qids", "aids", "original_ranks"):
+                    np.testing.assert_array_equal(live[key], expected[key])
             kept = [i for i, name in enumerate(legacy["feature_names"])
                     if name not in REFERENCE_FEATURE_NAMES]
             self.assertEqual(examples["feature_names"], tuple(legacy["feature_names"][i] for i in kept))

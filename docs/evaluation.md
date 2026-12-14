@@ -320,6 +320,20 @@ The audited local files contain no verified reference answers. RAG outcomes
 will be measured separately from the official DRiLL retrieval score.
 [Roadmap](ROADMAP.md) · [Evidence contract](ARCHITECTURE.md#thiết-kế-đích)
 
+Run offline answer generation through `prepare_legal_answer()` and
+`complete_legal_answer()` in the shared legal QA module. Use the same budget,
+provider and history convention as the deployment. The FastAPI adapter uses
+these functions for prompt packing and citation validation.
+[Shared legal QA policy](../src/drill_ir/rag/legal_qa.py)
+
+Phase 3 checks each `[aid=…]` together with its adjacent verbatim quotation.
+New answers require at least one such citation, and every marked quote must
+occur inside the exact packed span for its `aid`. The final event supplies
+the quote and character offsets. Record rejected answers as abstentions with
+their reason and include them when calculating answer coverage. Quote
+membership and span validity are deterministic checks. Claim-level entailment,
+legal sufficiency and completeness are separate Phase 4 measurements.
+
 ### Retrieval evaluation
 
 The experiment runner saves Hit Rate@K, MRR@K and binary nDCG@K alongside

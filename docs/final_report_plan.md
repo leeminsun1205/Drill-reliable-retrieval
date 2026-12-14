@@ -82,8 +82,9 @@ These regions must be filled from current-run artifacts before submission.
 No illustrative metrics or fabricated error cases were added. Inspection of
 local result bundles found historical checkpoint-1208 evidence, not the
 current checkpoint-1234 run; request the current complete-results archive
-before attributing errors or drawing a current-run learning curve. Exact
-requested artifacts and proposed analyses are in `final_report/README.md`.
+before attributing errors or drawing a current-run learning curve. The report
+README lists the requested artifacts and proposed analyses.
+[Report artifacts](latex_docs/final_report/README.md)
 
 This assembly supersedes the historical table-allocation plan below for the
 current report. The four research questions follow the final slides:
@@ -91,10 +92,9 @@ representation, hybrid retrieval/reranking, signal fusion and output size.
 Historical experiments below remain evidence rather than extra requirements
 for the current report.
 
-The canonical table-by-table execution blueprint is
-`tables_experiment.md`. This file retains the compact finalist summary; when a
-status or required measurement differs, the more explicit protocol and evidence
-labels in `tables_experiment.md` govern report assembly.
+The archived R1–R9 tables and evidence labels govern reproduction of the
+original report. The active results summary links to their Git snapshot.
+[Historical report tables](tables_experiment.md#historical-report-tables)
 
 ## Frozen finalist
 

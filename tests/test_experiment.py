@@ -277,7 +277,7 @@ class ExperimentTest(unittest.TestCase):
 
     def test_sparse_screening_config_fixes_matched_bm25_protocol(self) -> None:
         config = load_config(
-            Path(__file__).parents[1] / "configs" / "sparse_screening.yaml"
+            Path(__file__).parents[1] / "configs" / "archive" / "sparse_screening.yaml"
         )
         bm25 = config["retrieval"]["bm25"]
         self.assertEqual(config["method"], "bm25")

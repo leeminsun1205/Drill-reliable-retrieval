@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 FROM node:22.16.0-bookworm-slim AS frontend
 WORKDIR /web
-COPY demo/web/package.json demo/web/package-lock.json ./
+COPY demo/package.json demo/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY demo/web/index.html demo/web/tsconfig.json demo/web/vite.config.ts ./
-COPY demo/web/src/ ./src/
+COPY demo/index.html demo/tsconfig.json demo/vite.config.ts ./
+COPY demo/src/ ./src/
 RUN npm run build
 
 FROM python:3.12-slim-bookworm AS app
@@ -14,7 +14,7 @@ RUN useradd --create-home --uid 10001 drill \
     && install -d -o drill -g drill /work
 COPY pyproject.toml README.md ./
 COPY src/ ./src/
-COPY --from=frontend /web/dist ./demo/web/dist
+COPY --from=frontend /web/dist ./demo/dist
 EXPOSE 8501
 HEALTHCHECK --interval=5s --timeout=3s --retries=3 \
     CMD ["python", "-c", "import json, sys, urllib.request; sys.exit(not json.load(urllib.request.urlopen('http://127.0.0.1:8501/api/health', timeout=2))['ready'])"]

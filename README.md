@@ -22,29 +22,29 @@ epoch 1, checkpoint `1234` (three adaptation epochs trained with a five-epoch
 scheduler horizon).
 
 Owner-reported Codabench F2 is `0.6978` public (`1027650`) and `0.6825` private
-(`1027647`). This is the current practical baseline because the project
-prioritizes private performance. The prior checkpoint-1208 run remains the
-public-score record at `0.7055`; these results and the post-hoc selection
-caveat are documented in [`docs/experiments.md`](docs/experiments.md).
+(`1027647`). The provenance and post-hoc selection caveat are documented in
+the [experiment ledger](docs/experiments.md#updated-practical-baseline-from-fixed-window-checkpoint-1234).
 
 ## Repository layout
 
 ```text
-configs/             Experiment configurations
-data/                Local datasets (ignored by Git)
-docs/                Research protocol and data/evaluation documentation
-notebooks/           Exploration, visualization, and error analysis
-demo/                FastAPI + React demo (with legacy Streamlit interface)
-scripts/             Thin command-line entry points
-src/drill_ir/        Reusable research implementation
-tests/               Scientific correctness and regression tests
-results/             Local experiment artifacts (created on demand; ignored)
+configs/             Versioned settings and dataset manifests, with old runs under archive/
+data/                Local corpora, queries and data audit reports
+docs/                Architecture, protocols, key results and runbooks
+notebooks/           Kaggle launchers, exploration and experiment analysis
+demo/                React frontend for the legal QA demonstration
+scripts/             Command-line entry points for validation, runs and profiling
+src/drill_ir/        Shared Python implementation, including the FastAPI demo
+tests/               Python unit, integration and regression tests
+results/             Local experiment outputs such as predictions, metrics and logs
 ```
 
 `AGENTS.md` contains concise repository-wide operating constraints for coding
 agents. Durable project knowledge is organized by topic under `docs/`; it is not
 duplicated into an agent-specific memory file. The root README remains the
-human-facing entry point.
+human-facing entry point. Frontend tests live in `demo/tests/`. Dataset
+files in `data/` and generated outputs in `results/` are ignored by Git by
+default.
 
 ## Installation and validation
 
@@ -91,15 +91,15 @@ when multiple dataset versions are attached.
 
 ## Research documentation
 
-- [Project handoff for a new GPT account](docs/project_handoff.md)
+- [Project handoff](docs/project_handoff.md)
+- [Maintained Kaggle entry points](notebooks/README.md#start-here)
 - [Research plan](docs/research_plan.md)
 - [Dataset](docs/dataset.md)
 - [Evaluation](docs/evaluation.md)
 - [Experiments and artifacts](docs/experiments.md)
 - [Local and Kaggle execution](docs/execution.md)
 - [Competition methods, results, and public code](docs/competition_review.md)
-- [Nine report tables and slide mapping](tables_experiment.md)
-- [Full 21-table experiment catalog](tables_experiment_catalog.md)
+- [Current experiment results](docs/tables_experiment.md)
 - [Final report experiment plan](docs/final_report_plan.md)
 
 Raw data, model checkpoints, embeddings, and large generated outputs must remain
@@ -110,4 +110,4 @@ Dataset access and competition registration are provided through the
 
 The current legal QA demo uses **FastAPI + React/TypeScript** with the Kaggle
 launcher `notebooks/demo/kaggle_fastapi_legal_qa.ipynb`. See
-[demo setup](demo/web/README.md) for the single-tunnel workflow.
+[demo setup](demo/README.md) for the single-tunnel workflow.

@@ -2,7 +2,7 @@
 
 > **Kịch bản demo (2026-11-10):** [demo_script.md](demo_script.md) có lời dẫn, thao tác, bản rút gọn và câu chuyển khi chờ/lỗi. Bản mở rộng khoảng 2 phút lời nói, chưa tính chờ; thay thế chứ không cộng dồn vào đoạn demo 20–30 giây của kịch bản 10 phút.
 
-> **Bản PDF kịch bản:** [slides/presentation_script.pdf](../slides/presentation_script.pdf), 5 trang A4; xuất từ kịch bản 3 người bằng XeLaTeX, phông Noto Serif/Inter. Nguồn LaTeX nằm cùng thư mục slides (được bỏ qua bởi quy tắc Git hiện tại).
+> **Bản PDF kịch bản** gồm 5 trang A4, xuất bằng XeLaTeX với phông Noto Serif và Inter. Nguồn LaTeX nằm cùng thư mục. [PDF kịch bản](latex_docs/slides/presentation_script.pdf)
 
 > **Kịch bản 3 người (2026-11-08):** xem [presentation_script.md](presentation_script.md), bám PDF 32 trang hiện tại. Người 1: phần 1–2; người 2: phần 3; người 3: phần 4 và demo ngắn. Mục tiêu khoảng 10 phút, thời gian chưa đo qua diễn tập; dùng LightGBM top-2 F2 0.6217 theo PDF mới nhất.
 
@@ -145,9 +145,8 @@
 > trang bên dưới đã hết hiệu lực. Không tiếp tục dùng cấu trúc thiết kế lại.
 
 
-Cập nhật 2026-11-05. Đây là hướng dẫn cho bộ slide đã biên tập tại
-`slides/drill_retrieval.tex` và PDF tương ứng. Bảng số liệu report trong
-`tables_experiment.md` vẫn là nguồn chuẩn; không suy ra kết quả mới khi rút gọn.
+Cập nhật 2026-11-05. Khi tái tạo slide này, dùng số liệu từ bảng báo cáo đã
+lưu cùng phiên bản và giữ nguyên giá trị khi rút gọn. [Nguồn LaTeX](latex_docs/slides/drill_retrieval.tex) · [Bảng lịch sử](tables_experiment.md#historical-report-tables)
 
 ## Phạm vi và thông điệp
 
@@ -179,10 +178,9 @@ thời gian cho luồng xử lý và demo; không tự cắt bảng để ép th
 Các ví dụ trước/sau reranking có nhãn minh họa, không phải dự đoán đã đo.
 Bản đầy đủ trước chỉnh nằm ở `slides_old/`; không ghi đè bản này.
 
-Demo được đối chiếu với `demo/streamlit/`: trả các điều đã chọn gồm aid,
-nội dung article, law_id và score. Tầng trả lời nhận câu hỏi và bằng chứng;
-giao diện hiển thị riêng căn cứ. Văn bản mỗi điều gửi API giới hạn 5.000 ký tự.
-Không khẳng định đã chạy thử demo chỉ từ việc đọc mã.
+Demo web hiện dùng FastAPI và React. Tầng trả lời nhận câu hỏi và đoạn căn cứ
+đã chọn theo ngân sách context. Giao diện hiển thị đoạn gửi cho model cùng mã
+Điều, tên văn bản và thông tin truy xuất. [Hướng dẫn demo](../demo/README.md)
 
 ## Chính xác về phương pháp và số liệu
 

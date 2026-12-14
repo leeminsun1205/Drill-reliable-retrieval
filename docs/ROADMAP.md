@@ -1,8 +1,8 @@
 # Lộ trình Legal RAG
 
-**Mốc hiện tại** — Phase 2 đã có replay baseline, metric xếp hạng, metadata
-cho generation và công cụ đo latency. Cần gắn các artifact model để đo đầy đủ
-pipeline thật. [Kết quả Phase 1](dataset.md#legal-rag-data-audit-and-versioning) · [Replay Phase 2](evaluation.md#phase-2-baseline-replay)
+**Mốc hiện tại** — Phase 3 đã đưa context budget và kiểm tra trích dẫn vào
+đường chat. Bộ kiểm thử dùng backend mô phỏng để đi qua đủ các bước và ca lỗi.
+[Replay truy hồi Phase 2](evaluation.md#phase-2-baseline-replay) · [Chạy Phase 3](execution.md#run-the-grounded-rag-demo)
 
 Mục tiêu là xây hệ thống hỏi đáp pháp luật tiếng Việt có thể truy xuất, trả lời
 kèm căn cứ, đánh giá lỗi và triển khai lại từ cùng một phiên bản code, dữ liệu
@@ -21,7 +21,7 @@ nghiên cứu truy hồi vẫn theo giao thức thực nghiệm hiện tại. [K
 | RAG và citation | `PARTIALLY IMPLEMENTED` | P0. Có chat stream, evidence và follow-up. Thiếu context budget theo token, kiểm tra citation và hợp đồng provider chung. [Demo API](../src/drill_ir/demo/api.py) · [Generation](../src/drill_ir/demo/answering.py) |
 | RAG evaluation và hallucination | `NOT IMPLEMENTED` | P0. Dùng `relevant_laws` làm gold evidence, thêm evaluator, rubric và mẫu review người. Đáp án chuyên gia đã xác minh chưa có trong dữ liệu local được audit. [Thiết kế đánh giá RAG](evaluation.md#rag-evaluation-design) |
 | LangGraph và công cụ | `PARTIALLY IMPLEMENTED` | P1. Có prototype routing với dependency được inject. P2 cho checkpoint và tool có use case, P3 cho MCP. [Prototype](../src/drill_ir/demo/langgraph_workflow.py) |
-| Backend, frontend và storage | `PARTIALLY IMPLEMENTED` | P0 cho hợp đồng chat/citation. P1 cho retrieval API, history và feedback. [Demo](../demo/web/README.md) |
+| Backend, frontend và storage | `PARTIALLY IMPLEMENTED` | P0 cho hợp đồng chat/citation. P1 cho retrieval API, history và feedback. [Demo](../demo/README.md) |
 | Serving, kiểm thử, triển khai và quan sát | `NEEDS IMPROVEMENT` | P0 cho test tính đúng. P1 cho CI, dependency lock, inference smoke và đo latency/usage. Có Docker smoke và profile inference trong working tree tại audit. [Execution](execution.md) |
 | Security và reliability | `PARTIALLY IMPLEMENTED` | P0 cho input, deadline, secret và prompt-injection cases. Auth, rate limit theo client và chính sách lưu dữ liệu là điều kiện mở public. [Kiến trúc](ARCHITECTURE.md) |
 | OCR, VLM, tài chính | `NOT IMPLEMENTED` cho PDF/scan ingestion tổng quát. `OPTIONAL` cho VLM và tài chính | P2 cho PDF/OCR. P3 cho VLM và domain mới. |
@@ -76,3 +76,12 @@ Baseline giữ checkpoint `1234` và cửa sổ `448/64`. `law_name`,
 trên cùng corpus, split và các metric đầu ra. Chỉ cân nhắc fine-tune theo
 biểu diễn mới khi cải thiện được xác nhận bằng đánh giá, cùng chi phí inference
 đã đo. [Kiến trúc](ARCHITECTURE.md) · [Cách đo](execution.md#replay-the-selected-baseline-and-profile-chat)
+
+## Quyết định Phase 3
+
+Giữ tập Điều do baseline chọn. Với mỗi Điều, ưu tiên chunk có điểm
+cross-encoder cao nhất, ghi offset và kiểm tra phần nguyên văn đã gửi. Chat
+stream trạng thái và nguồn khi xử lý. Phát nội dung trả lời sau khi kiểm tra
+trích dẫn toàn lượt. Cách này tăng thời gian trước khi người dùng thấy câu
+trả lời và tránh phát bản nháp có trích dẫn sai. Phase 4 sẽ đo tỷ lệ trả lời,
+tỷ lệ từ chối và mức bằng chứng hỗ trợ cho kết luận. [Giao thức đánh giá](evaluation.md#rag-evaluation-design)

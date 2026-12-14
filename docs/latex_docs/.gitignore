@@ -1,0 +1,14 @@
+# LaTeX build scratch files. Keep sources and selected rendered reports.
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.nav
+*.out
+*.snm
+*.synctex.gz
+*.toc
+*.vrb
+*.xdv

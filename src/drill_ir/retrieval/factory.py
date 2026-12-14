@@ -31,20 +31,7 @@ from drill_ir.preprocessing import (
     TokenWindowChunkerConfig,
     build_token_processor,
 )
-
-
-def _dense_device(runtime: dict[str, Any]) -> str | list[str]:
-    accelerator = runtime.get("accelerator", "auto")
-    devices = runtime.get("devices", "auto")
-    if accelerator == "cpu":
-        return "cpu"
-    if devices == "auto":
-        return "auto"
-    if isinstance(devices, bool) or not isinstance(devices, int) or devices <= 0:
-        raise ValueError("runtime.devices must be 'auto' or a positive integer")
-    if accelerator not in {"auto", "cuda"}:
-        raise ValueError("runtime.accelerator must be 'auto', 'cpu', or 'cuda'")
-    return [f"cuda:{index}" for index in range(devices)] if devices > 1 else "cuda:0"
+from drill_ir.runtime_resources import resolve_model_devices
 
 
 def _merged_mapping(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -294,7 +281,7 @@ def build_retriever(
             ),
             normalize_embeddings=bool(encoder_config.get("normalize_embeddings", False)),
             trust_remote_code=bool(encoder_config.get("trust_remote_code", False)),
-            device=_dense_device(runtime),
+            device=resolve_model_devices(runtime),
         )
     )
     search_parameters = {

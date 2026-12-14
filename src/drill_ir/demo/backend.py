@@ -2,25 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import importlib
 import os
 from typing import Any, Protocol, Sequence
 
-
-@dataclass(frozen=True, slots=True)
-class Evidence:
-    """A retrieved legal article prepared for display and answer grounding."""
-
-    aid: str
-    text: str
-    law_id: str = ""
-    title: str = ""
-    score: float | None = None
-    law_name: str = ""
-    article_number: str = ""
-    article_title: str = ""
-    is_draft: bool = False
+from drill_ir.rag.evidence import Evidence
 
 
 class RetrievalBackend(Protocol):
@@ -72,4 +58,7 @@ def normalize_evidence(item: Evidence | dict[str, Any]) -> Evidence:
         article_number=str(item.get("article_number") or ""),
         article_title=str(item.get("article_title") or item.get("title") or ""),
         is_draft=item.get("is_draft") is True,
+        chunk_id=item.get("chunk_id"),
+        chunk_start=item.get("chunk_start"),
+        chunk_end=item.get("chunk_end"),
     )
